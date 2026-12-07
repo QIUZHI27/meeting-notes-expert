@@ -52,12 +52,13 @@ def _load_sections():
 _SECTIONS_FALLBACK = {
     "kinds": {
         "meeting": {"label": "会议纪要", "required": ["会议结论", "会议内容"],
-                    "conditional": ["关键决策", "待办事项", "无人认领事项",
+                    "conditional": ["关键决策", "无人认领事项",
                                     "风险与顾虑", "时间线", "分歧与转折条件"],
                     "optional": ["待定与开放问题", "上期行动项回顾"],
-                    "action_section": "待办事项"},
+                    "legacy": ["待办事项"],
+                    "action_section": None},
         "formal": {"label": "正式会议", "extends": "meeting", "extra": ["法定要素"],
-                   "action_section": "待办事项"},
+                   "action_section": None},
         "retro": {"label": "复盘会",
                   "required": ["本次目标与结果", "做得好的", "待改进", "下轮改进项"],
                   "action_section": "下轮改进项", "detect_min": 3},
@@ -112,13 +113,16 @@ def _kind_action_section(kind):
 
 
 # 常规会议的两节必填：结论（这次谈了什么）+ 内容（按议题展开）。
-# 「关键决策」「待办事项」2026-11-22 起降为条件节——讨论型会议本来就不产出决策与任务，
-# 强行要求这两节会让每个空节都长出一句占位话（本次真实素材：决策节 14 字占 0%）。
+# 「关键决策」2026-11-22 起降为条件节——讨论型会议本来就不产出决策，
+# 强行要求会让空节长出一句占位话（本次真实素材：决策节 14 字占 0%）。
 # 章节计划是上限不是配额，没内容就整节不出现。历史稿仍带这两节时照常校验，不追究。
+# 「待办事项」2026-12-07 起降为 legacy：不再进新稿骨架（分工改由会议内容里的
+# 叙述句承载），但历史稿带该节时照常识别与校验，不能报「未识别章节」。
 REQUIRED = _kind_required("meeting")
 CONDITIONAL = list(_KINDS["meeting"].get("conditional", []))
 OPTIONAL = list(_KINDS["meeting"].get("optional", []))
-ALL_SECTIONS = REQUIRED + CONDITIONAL + OPTIONAL
+LEGACY = list(_KINDS["meeting"].get("legacy", []))
+ALL_SECTIONS = REQUIRED + CONDITIONAL + OPTIONAL + LEGACY
 GENERIC_REQUIRED = _kind_required("generic")
 GENERIC_OPTIONAL = list(_KINDS["generic"].get("optional", []))
 GENERIC_SECTIONS = GENERIC_REQUIRED + GENERIC_OPTIONAL
@@ -1193,13 +1197,16 @@ def validate(path, source_text=None, strict=False):
     else:
         items, header = collect_action_items(sections.get("待办事项", []))
         if header:
+            # 2026-12-07 起待办节为 legacy：新稿不再出这一节，历史稿仍按原口径校验表格。
+            # 不因「带了 legacy 节」告警——那会把全部历史归档件判成 degraded，
+            # 与「历史稿无需改动」的口径自相矛盾。
             if header in ACTION_COLUMN_SETS:
-                ok("待办表列名", f"{len(header)} 列且顺序正确")
+                ok("待办表列名", f"{len(header)} 列且顺序正确（历史待办表格式）")
             else:
                 bad("待办表列名", "应为 " + "/".join(ACTION_COLUMNS_7) + "，实为 " + "/".join(header))
         elif "待办事项" not in sections:
-            # 无待办时整节缺失是合法形态（同「关键决策」）：讨论型会议常无任何承诺动作。
-            ok("待办表", "无待办节（本次会议未形成行动事项）")
+            # 新稿的标准形态：无待办节。历史稿也允许整节缺失（旧条件节口径）。
+            ok("待办表", "无待办节（现行口径：分工由会议内容承载）")
         elif "未形成行动事项" in section_text(sections.get("待办事项", [])):
             ok("待办表", "声明未形成行动事项")
         else:
@@ -1292,6 +1299,9 @@ def validate(path, source_text=None, strict=False):
             import jsonschema
             schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
             action_section = _kind_action_section("meeting")
+            # 同上：历史稿带待办表时 schema 侧也要能把该节挂上，否则导出与校验口径打架。
+            if action_section is None and sections.get("待办事项"):
+                action_section = "待办事项"
             payload = {
                 "schema_version": 4,
                 "document_kind": "meeting",
@@ -2665,6 +2675,10 @@ def export_structured(path, source_text=None):
     basic, sections, _, _unknown = split_sections(blocks)
     kind = detect_kind(sections)
     action_section = _kind_action_section(kind)
+    # 2026-12-07 起会议骨架不再把行动项挂在「待办事项」上（新稿由叙述句承载分工）。
+    # 历史稿仍带该表时必须照常导出，否则跨会索引与 minutes_eval 对老稿全部读空。
+    if action_section is None and sections.get("待办事项"):
+        action_section = "待办事项"
     action_items, _header = collect_action_items(sections.get(action_section) or [])
     decision_lines = collect_decisions(sections.get("关键决策") or [])
     decisions = []
