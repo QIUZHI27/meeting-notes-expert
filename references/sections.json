@@ -1,19 +1,20 @@
 {
   "$comment": "章节白名单单一真相源。validate_minutes.py 的校验与导出共用本文件；SKILL.md 与 references/templates.md 的章节名必须与此一致。新增或改名章节只改这里，并同步文档，不要在脚本里再写一份常量——两处各写一套必然漂移（v1.15.1 实测：同一份复盘稿校验器报 PASS、导出器报 failed）。",
-  "version": 1,
+  "version": 2,
   "kinds": {
     "meeting": {
       "label": "会议纪要",
       "required": ["会议结论", "会议内容"],
-      "conditional": ["关键决策", "待办事项", "无人认领事项", "风险与顾虑", "时间线", "分歧与转折条件"],
+      "conditional": ["关键决策", "无人认领事项", "风险与顾虑", "时间线", "分歧与转折条件"],
       "optional": ["待定与开放问题", "上期行动项回顾"],
-      "action_section": "待办事项"
+      "legacy": ["待办事项"],
+      "action_section": null
     },
     "formal": {
       "label": "正式会议",
       "extends": "meeting",
       "extra": ["法定要素"],
-      "action_section": "待办事项"
+      "action_section": null
     },
     "retro": {
       "label": "复盘会",
