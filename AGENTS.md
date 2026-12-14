@@ -29,7 +29,7 @@
 | 纪要技能（在 meeting-notes-expert 仓跑） | `python tests/test_all.py` + `python scripts/validate_minutes.py --selftest` |
 | 管线或 tools/（在 av-to-transcript-and-minutes 仓跑） | `python tests/test_tools_units.py` + 相关脚本的 `--selftest` |
 | 识别参数或转写逻辑 | 另跑 `python tests/test_quality_baseline.py`，对照 DER ≤ 0.25 / CER ≤ 0.30 |
-| 出稿版式判据（references/formatting.md 的 profile 或出稿链） | 另在 `article-format` 技能目录跑 `python scripts/run_profile_regression.py` |
+| Word 出稿、修订或文档流程 | 在纪要技能仓跑 `python tests/test_word.py`，实际生成样稿并检查版面 |
 
 **不许把「部分通过」说成通过**：某项因环境缺依赖失败（如本机无 demucs、无 GPU），
 要在交付说明里写明是哪一项、为什么、以及改动前后是否同样失败，不能略过不提。
@@ -49,7 +49,7 @@
 
 ### 技能副本同步（仅当改的是纪要技能）
 
-权威源是**独立仓库** `meeting-notes-expert`，实际生效的是 `~/.zcode/skills/meeting-notes-expert`。
+权威源是**独立仓库** `meeting-notes-expert`，实际安装由 `MEETING_SKILL_DIR` 或用户级目录确定，依次检查 `~/.zcode/skills`、`~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills`。
 只改用户级副本会导致下次重装丢失改动；只改本仓而不同步，本机行为不变。
 
 下列命令都在 **av-to-transcript-and-minutes** 仓里跑（它持有这两个检查脚本）：
@@ -79,7 +79,7 @@ python scripts/check_shared_rules.py --fix    # 用技能仓版覆盖管线仓�
 |---|---|---|
 | 技能主文件 | `SKILL.md` | 提炼口径、章节取舍、质量自检、工作流程 |
 | 章节白名单 | `references/sections.json` | 六类骨架的必需/条件/可选章节单一真相源，校验与导出共用 |
-| 出稿链细则 | `references/formatting.md` | profile 自选判据、docx 生成、四层验证 |
+| 出稿链细则 | `references/formatting.md` | 内容排版、文档编辑与交付验证 |
 | 分工提取口径 | `references/extraction.md` | 行动项 / 软承诺 / 孤儿 / 开放问题的判别，叙述句写法 |
 | 校验器 | `scripts/validate_minutes.py` | 结构校验、结构化导出、跨会索引；带 `--selftest` |
 | 表格版式 | `scripts/fix_minutes_docx.py` | 固定列宽、跨页断行、表头重复（无表稿零操作） |
@@ -95,11 +95,7 @@ python tests/test_all.py
 python scripts/validate_minutes.py --selftest
 ```
 
-改动 `references/formatting.md` 的 profile 判据或出稿链时，另需在本机 `article-format` 技能目录跑：
-
-```
-python scripts/run_profile_regression.py
-```
+修改 Word 出稿链时另跑 `python tests/test_word.py`。在已安装 Documents 的机器上实测批注、修订和逐页预览。
 
 改完本仓还要同步到用户级安装，并在主仓（`av-to-transcript-and-minutes`）复核两处一致：
 
