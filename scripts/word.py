@@ -51,7 +51,7 @@ def inspect_doc(path):
             "insertions": tags["ins"], "deletions": tags["del"]}, blocks
 
 
-def create(source, output):
+def create(source, output, kind="auto"):
     from docx import Document
     from docx.oxml.ns import qn
     from docx.shared import Cm, Pt, RGBColor
@@ -60,6 +60,11 @@ def create(source, output):
     text = source.read_text(encoding="utf-8-sig")
     if not text.strip():
         raise ValueError("底稿为空")
+    import meeting_layout
+    kind = meeting_layout.select_kind(source, text, kind)
+    if kind != "document":
+        meeting_layout.make_document(text, kind).save(output)
+        return
     doc = Document()
     sec = doc.sections[0]
     sec.page_width, sec.page_height = Cm(21), Cm(29.7)
@@ -151,6 +156,23 @@ def order_revision_setting(path, source=None, anchor=None):
         doc.save(path)
 
 
+def order_comment_properties(path):
+    """部分批注工具把范围起点插在段落属性之前，Word 要求 pPr 始终在最前。"""
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    doc = Document(path)
+    changed = False
+    for p in doc.element.body.iter(qn("w:p")):
+        if len(p) and p[0].tag == qn("w:commentRangeStart"):
+            props = p.find(qn("w:pPr"))
+            if props is not None:
+                p.insert(0, props)
+                changed = True
+    if changed:
+        doc.save(path)
+
+
 def publish(draft, target):
     """同卷发布，目标重名时拒绝覆盖，包括并发创建。"""
     if os.name == "nt":
@@ -169,7 +191,7 @@ def build(args):
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         draft = Path(tmp) / "draft.docx"
         if args.command == "create":
-            create(args.source, draft)
+            create(args.source, draft, getattr(args, "kind", "auto"))
         else:
             stats, blocks = inspect_doc(args.source)
             if not args.anchor.strip() or "=" in args.anchor or not args.text.strip():
@@ -185,6 +207,8 @@ def build(args):
             subprocess.run(cmd, check=True, timeout=120)
             if args.command == "redline":
                 order_revision_setting(draft, args.source, args.anchor)
+            else:
+                order_comment_properties(draft)
         after, result = inspect_doc(draft)
         if args.command == "comment" and result != blocks:
             raise ValueError("批注改变了原稿正文，未发布文件")
@@ -220,6 +244,9 @@ def main():
     for name in ("create", "read", "check", "redline", "comment", "render"):
         sub = subs.add_parser(name)
         sub.add_argument("source", type=Path)
+        if name == "create":
+            sub.add_argument("--kind", choices=("auto", "summary", "minutes", "document"),
+                             default="auto", help="按文件名或内容识别，可显式指定总结、纪要或通用文档")
         if name not in ("read", "check"):
             sub.add_argument("-o", "--output", type=Path, required=True)
         if name in ("redline", "comment"):
@@ -231,6 +258,16 @@ def main():
         print(tool("SKILL.md").parent)
     elif args.command in ("read", "check"):
         stats, blocks = inspect_doc(args.source)
+        if args.command == "check":
+            with ZipFile(args.source) as package:
+                if "docProps/core.xml" in package.namelist():
+                    core = ET.fromstring(package.read("docProps/core.xml"))
+                    category = core.findtext("{*}category", "")
+                    if category in ("meeting-notes-expert/summary", "meeting-notes-expert/minutes"):
+                        from docx import Document
+                        from meeting_layout import layout_warnings
+                        stats["layout"] = category.split("/")[-1]
+                        stats["layout_warnings"] = layout_warnings(Document(args.source))
         print(json.dumps(stats if args.command == "check" else blocks, ensure_ascii=False))
     elif args.command == "render":
         render(args.source, args.output)

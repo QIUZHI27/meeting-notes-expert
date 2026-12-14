@@ -417,6 +417,9 @@ def parse_md(text):
     blocks, table = [], None
     for raw in text.splitlines():
         line = raw.rstrip()
+        if line.strip() == "<!-- page -->":
+            table = None
+            continue
         if line.lstrip().startswith("|"):
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
             if cells and all(set(c) <= set("-: ") for c in cells):

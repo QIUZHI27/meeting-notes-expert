@@ -36,6 +36,64 @@ class WordTests(unittest.TestCase):
         self.assertEqual(validate(self.dest)[0], 0)
         self.assertEqual(word.inspect_doc(self.dest)[1][-1][1], "会议讨论了到货批次和库存占用。")
 
+    def test_summary_layout(self):
+        from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
+        from docx.shared import Cm, Pt
+        import meeting_layout
+        self.md.write_text("# 例会总结\n会议日期：周五\n> **试算** 尚待复核\n"
+                           "## 方案\n| 部门 | 占比 |\n| --- | --- |\n"
+                           "| 甲\\|乙 | 60% |\n<!-- page -->\n## 风险\n可能延期。", encoding="utf8")
+        self.args.kind = "summary"
+        word.build(self.args)
+        doc = Document(self.dest)
+        self.assertEqual(doc.core_properties.category, "meeting-notes-expert/summary")
+        self.assertEqual([p.style.name for p in doc.paragraphs],
+                         ["Title", "Meeting Details", "Meeting Lead", "Heading 1", "Heading 1", "Meeting Text"])
+        self.assertTrue(doc.paragraphs[2].runs[0].bold)
+        self.assertTrue(doc.paragraphs[4].paragraph_format.page_break_before)
+        self.assertEqual(doc.styles["Meeting Text"].font.size, Pt(12))
+        self.assertTrue(doc.styles["Heading 1"].paragraph_format.keep_with_next)
+        self.assertTrue(doc.styles["Meeting Text"].paragraph_format.widow_control)
+        self.assertIn("NUMPAGES", doc.sections[0].footer._element.xml)
+        t, = doc.tables
+        self.assertEqual(t.cell(1, 0).text, "甲|乙")
+        self.assertEqual(t.cell(1, 1).paragraphs[0].alignment, Align.RIGHT)
+        self.assertTrue(t.rows[0]._tr.xpath("./w:trPr/w:tblHeader"))
+        self.assertTrue(t.rows[1]._tr.xpath("./w:trPr/w:cantSplit"))
+        self.assertLessEqual(sum(c.width for c in t.columns), Cm(16))
+        self.assertEqual(meeting_layout.layout_warnings(doc), [])
+
+    def test_minutes_auto_and_override(self):
+        from docx.shared import Pt
+        import meeting_layout
+        text = "# 项目会议纪要\n会议性质：工作推进\n## 会议结论\n会议同意复核。\n" \
+               "<!-- page -->\n## 会议内容\n### 工作量\n会议讨论了核算口径。\n**范围** 仅本期。"
+        self.md.write_text(text, encoding="utf8")
+        word.build(self.args)
+        doc = Document(self.dest)
+        self.assertEqual(doc.core_properties.category, "meeting-notes-expert/minutes")
+        self.assertEqual(doc.styles["Meeting Text"].paragraph_format.first_line_indent, Pt(24))
+        self.assertEqual(doc.paragraphs[-1].paragraph_format.first_line_indent, Pt(0))
+        self.assertEqual(doc.paragraphs[5].style.name, "Heading 2")
+        self.assertNotIn(("p", "<!-- page -->"), word.parse_md(text))
+        self.assertEqual(validate(self.dest)[0], 0)
+        self.assertEqual(meeting_layout.select_kind(Path("会议总结-例.md"), text), "summary")
+        self.assertEqual(meeting_layout.select_kind(Path("纪要.md"), text, "document"), "document")
+        self.assertEqual(meeting_layout.select_kind(self.md, "# 周会总结稿"), "summary")
+
+    def test_layout_warnings_and_invalid_table(self):
+        import meeting_layout
+        doc = meeting_layout.make_document("# 试算\n> " + "例"*86 + "\n" + "文"*101 +
+                                            "\n## 说明\n<!-- page -->\n另起。", "summary")
+        warnings = meeting_layout.layout_warnings(doc)
+        self.assertEqual(len(warnings), 3)
+        self.assertIn("86", warnings[0])
+        self.assertIn("101", warnings[1])
+        self.assertIn("同页", warnings[2])
+        for bad in ("|甲|乙|\n|---|", "|甲|\n|---|\n|甲|乙|", "# 表\n<!-- page -->\n|甲|\n|---|"):
+            with self.assertRaises(ValueError):
+                meeting_layout.make_document(bad, "summary")
+
     def test_freeform_with_table(self):
         self.md.write_text("# 通知\n- 请按时到场\n| 部门 | 联系人 |\n| --- | --- |\n"
                            "| 设计 | 小王 |\n\n散会。", encoding="utf-8")
@@ -78,6 +136,19 @@ class WordTests(unittest.TestCase):
         self.assertEqual(blocks, [("p", "原定周四"), ("t", [["周四"]])])
         self.assertEqual((stats["insertions"], stats["deletions"]), (2, 2))
         self.assertEqual(before, self.dest.read_bytes())
+
+    def test_comment_keeps_paragraph_properties_first(self):
+        doc = Document()
+        p = doc.add_paragraph("核实金额", style="Heading 1")
+        start = OxmlElement("w:commentRangeStart")
+        start.set(qn("w:id"), "3")
+        p._p.insert(0, start)
+        doc.save(self.dest)
+        word.order_comment_properties(self.dest)
+        p = Document(self.dest).paragraphs[0]
+        self.assertEqual([x.tag for x in p._p][:2], [qn("w:pPr"), qn("w:commentRangeStart")])
+        self.assertEqual(p.style.name, "Heading 1")
+        self.assertEqual(p.text, "核实金额")
 
     def test_revision_settings_order(self):
         doc = Document()

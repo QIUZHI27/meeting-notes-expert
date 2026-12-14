@@ -117,12 +117,14 @@ python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx --source 会议原文.
 
 ```bash
 export MNX_SCRIPTS="$PWD/scripts"
-python scripts/word.py create 交付正文.md -o 成稿.docx
+python scripts/word.py create 交付正文.md --kind minutes -o 成稿.docx
 python scripts/word.py check 成稿.docx
 python scripts/word.py read 成稿.docx
 python scripts/word.py tools
 python scripts/word.py render 成稿.docx -o 临时预览
 ```
+
+自由总结使用 `--kind summary`，普通文档使用 `--kind document`。省略参数可按底稿名称和结构识别。两种会议稿的字号、分段、数据表、分页和检查规则见 [排版规范](references/reading-layout.md)。
 
 批注、带痕迹的替换和复杂文档处理见 [Word 流程](references/formatting.md)。工具从 Codex 安装目录动态定位，亦可用 `DOCUMENTS_SKILL_DIR` 指向可用的 Documents 技能。基础出稿只需要 python-docx，校验 Markdown 可单独运行。插件资源不随本仓分发。
 
@@ -205,6 +207,7 @@ references/
   example-minimal.md        最小成稿示例
 scripts/
   validate_minutes.py       结构校验、溯源核对、结构化导出、跨会索引与结转(含 --selftest 35 项)
+  meeting_layout.py         总结与纪要的原生 Word 样式和版面检查
   word.py                   Word 制作、读回、批注、修订和渲染
   fix_minutes_docx.py       表格版式后处理(无表稿为零操作)
   rasterize_pdf.py          PDF 逐页转 PNG
@@ -244,4 +247,4 @@ python -I tests/test_word.py
 
 ## 版本
 
-当前 v1.25.0。变更历史见 `CHANGELOG.md`。
+当前 v1.26.0。变更历史见 `CHANGELOG.md`。
