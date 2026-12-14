@@ -124,7 +124,7 @@ python scripts/word.py tools
 python scripts/word.py render 成稿.docx -o 临时预览
 ```
 
-自由总结使用 `--kind summary`，普通文档使用 `--kind document`。省略参数可按底稿名称和结构识别。两种会议稿的字号、分段、数据表、分页和检查规则见 [排版规范](references/reading-layout.md)。
+总结与纪要默认使用听脑风格，页面底部只保留居中的动态页码 `-n-`。总结中的带时间章节标题自动生成可跳转的速览。自由总结使用 `--kind summary`，普通文档使用 `--kind document`。省略参数可按底稿名称和结构识别。两种会议稿的字号、分段、数据表、分页和检查规则见 [排版规范](references/reading-layout.md)。
 
 批注、带痕迹的替换和复杂文档处理见 [Word 流程](references/formatting.md)。工具从 Codex 安装目录动态定位，亦可用 `DOCUMENTS_SKILL_DIR` 指向可用的 Documents 技能。基础出稿只需要 python-docx，校验 Markdown 可单独运行。插件资源不随本仓分发。
 
@@ -247,4 +247,4 @@ python -I tests/test_word.py
 
 ## 版本
 
-当前 v1.26.0。变更历史见 `CHANGELOG.md`。
+当前 v1.27.0。变更历史见 `CHANGELOG.md`。

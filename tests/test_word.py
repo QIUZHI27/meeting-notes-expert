@@ -36,6 +36,45 @@ class WordTests(unittest.TestCase):
         self.assertEqual(validate(self.dest)[0], 0)
         self.assertEqual(word.inspect_doc(self.dest)[1][-1][1], "会议讨论了到货批次和库存占用。")
 
+    def test_centered_dynamic_page_number(self):
+        import meeting_layout
+        from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
+        from zipfile import ZipFile
+        for kind in ("summary", "minutes"):
+            doc = meeting_layout.make_document("# 主题\n一页\n<!-- page -->\n二页", kind)
+            doc.save(self.dest)
+            with ZipFile(self.dest) as z:
+                self.assertNotIn("word/header1.xml", z.namelist())
+            doc = Document(self.dest)
+            p, = doc.sections[0].footer.paragraphs
+            self.assertEqual(p.alignment, Align.CENTER)
+            self.assertEqual(p._p.xpath("./w:r/w:t/text()"), ["-", "-"])
+            self.assertEqual(p._p.xpath("./w:fldSimple/@w:instr"), ["PAGE"])
+            self.assertEqual(p._p[2].tag, qn("w:fldSimple"))
+            self.assertEqual(meeting_layout.layout_warnings(doc), [])
+            p.add_run(" / 总页数")
+            self.assertTrue(meeting_layout.layout_warnings(doc))
+
+    def test_timed_chapters_and_bullets(self):
+        import meeting_layout
+        text = "# 项目总结稿\n> 先做小范围复核。\n## [1:01:30] 复核\n- **日期** 未定\n## [03:18] 计划\n- 先试用"
+        self.md.write_text(text, encoding="utf8")
+        word.build(self.args)
+        doc = Document(self.dest)
+        self.assertEqual(doc.paragraphs[1].text, "全文概要")
+        self.assertTrue(doc.paragraphs[3].text.startswith("章节速览"))
+        self.assertEqual(doc.element.xpath("//w:hyperlink/@w:anchor"), ["Chapter2", "Chapter1"])
+        self.assertEqual(doc.element.xpath("//w:bookmarkStart/@w:name"), ["Chapter1", "Chapter2"])
+        self.assertEqual([p.text for p in doc.paragraphs[-4:]], ["复核", "日期 未定", "计划", "先试用"])
+        self.assertEqual(doc.paragraphs[-1].style.name, "List Bullet")
+        self.assertTrue(doc.part.numbering_part.element.xpath("//w:lvl/w:rPr/w:color[@w:val='2368D8']"))
+        self.assertEqual(meeting_layout.layout_warnings(doc), [])
+        with self.assertRaisesRegex(ValueError, "时间"):
+            meeting_layout.make_document("## [1:88:33] 复核", "summary")
+        plain = meeting_layout.make_document("# 简讯\n一段话", "summary")
+        self.assertFalse(plain.element.xpath("//w:hyperlink"))
+        self.assertEqual(len(plain.paragraphs), 2)
+
     def test_summary_layout(self):
         from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
         from docx.shared import Cm, Pt
@@ -48,19 +87,19 @@ class WordTests(unittest.TestCase):
         doc = Document(self.dest)
         self.assertEqual(doc.core_properties.category, "meeting-notes-expert/summary")
         self.assertEqual([p.style.name for p in doc.paragraphs],
-                         ["Title", "Meeting Details", "Meeting Lead", "Heading 1", "Heading 1", "Meeting Text"])
-        self.assertTrue(doc.paragraphs[2].runs[0].bold)
-        self.assertTrue(doc.paragraphs[4].paragraph_format.page_break_before)
-        self.assertEqual(doc.styles["Meeting Text"].font.size, Pt(12))
+                         ["Title", "Meeting Details", "Heading 1", "Meeting Lead", "Heading 1", "Heading 1", "Meeting Text"])
+        self.assertTrue(doc.paragraphs[3].runs[0].bold)
+        self.assertTrue(doc.paragraphs[5].paragraph_format.page_break_before)
+        self.assertEqual(doc.styles["Meeting Text"].font.size, Pt(11.5))
         self.assertTrue(doc.styles["Heading 1"].paragraph_format.keep_with_next)
         self.assertTrue(doc.styles["Meeting Text"].paragraph_format.widow_control)
-        self.assertIn("NUMPAGES", doc.sections[0].footer._element.xml)
+        self.assertFalse(doc.element.xpath("//w:hyperlink"))
         t, = doc.tables
         self.assertEqual(t.cell(1, 0).text, "甲|乙")
-        self.assertEqual(t.cell(1, 1).paragraphs[0].alignment, Align.RIGHT)
+        self.assertEqual(t.cell(1, 1).paragraphs[0].alignment, Align.CENTER)
         self.assertTrue(t.rows[0]._tr.xpath("./w:trPr/w:tblHeader"))
         self.assertTrue(t.rows[1]._tr.xpath("./w:trPr/w:cantSplit"))
-        self.assertLessEqual(sum(c.width for c in t.columns), Cm(16))
+        self.assertLessEqual(sum(c.width for c in t.columns), Cm(16.36))
         self.assertEqual(meeting_layout.layout_warnings(doc), [])
 
     def test_minutes_auto_and_override(self):
@@ -72,8 +111,9 @@ class WordTests(unittest.TestCase):
         word.build(self.args)
         doc = Document(self.dest)
         self.assertEqual(doc.core_properties.category, "meeting-notes-expert/minutes")
-        self.assertEqual(doc.styles["Meeting Text"].paragraph_format.first_line_indent, Pt(24))
-        self.assertEqual(doc.paragraphs[-1].paragraph_format.first_line_indent, Pt(0))
+        self.assertIsNone(doc.styles["Meeting Text"].paragraph_format.first_line_indent)
+        self.assertEqual(doc.paragraphs[-1].style.name, "List Bullet")
+        self.assertEqual(doc.paragraphs[3].style.name, "Meeting Lead")
         self.assertEqual(doc.paragraphs[5].style.name, "Heading 2")
         self.assertNotIn(("p", "<!-- page -->"), word.parse_md(text))
         self.assertEqual(validate(self.dest)[0], 0)
