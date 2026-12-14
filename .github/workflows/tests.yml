@@ -52,6 +52,8 @@ jobs:
         run: python -I tests/test_all.py
       - name: 校验器自测
         run: python -I scripts/validate_minutes.py --selftest
+      - name: Word 生成与审阅回归
+        run: python -I tests/test_word.py
       - name: 待办表版式脚本可导入（需 python-docx）
         run: python -I -c "import sys; sys.path.insert(0, 'scripts'); import fix_minutes_docx; print('fix_minutes_docx 可导入')"
 

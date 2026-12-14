@@ -438,12 +438,20 @@ def parse_docx(path):
     from docx.text.paragraph import Paragraph
 
     doc = Document(str(path))
+    # 在内存中按修订后视图读正文和表格。保留原件的修订和批注，绝不另存。
+    for tag in ("del", "moveFrom", "ins", "moveTo"):
+        for node in list(doc.element.body.iter(qn("w:" + tag))):
+            parent = node.getparent()
+            if tag in ("ins", "moveTo"):
+                for child in list(node):
+                    node.addprevious(child)
+            parent.remove(node)
     blocks = []
     for child in doc.element.body.iterchildren():
         if child.tag == qn("w:p"):
             para = Paragraph(child, doc)
             text = para.text
-            # article-format 出稿后标题是样式不是字面 `##`，这里按样式还原成
+            # Word 出稿后标题是样式不是字面 `##`，这里按样式还原成
             # Markdown 标题，让 split_sections 的同一套规则同时吃 md 与 docx。
             style = (para.style.name or "").strip() if para.style is not None else ""
             m = HEADING_STYLE_RE.match(style)
@@ -1799,7 +1807,7 @@ def selftest():
         six_ok = (rc7 == 0 and any(r[0] == "WARN" and r[1] == "待办表状态列" for r in res7))
         print(f"[{'PASS' if six_ok else 'FAIL'}] 六列旧件只告警不判错（exit={rc7}）")
         ok &= six_ok
-        # docx 往返：article-format 出稿后标题是段落样式、正文无 `##`，
+        # docx 往返：Word 出稿后标题是段落样式、正文无 `##`，
         # 这条断言防 parse_docx 退回「只认字面 ##」的旧缺陷。
         try:
             from docx import Document

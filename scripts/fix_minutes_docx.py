@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""会议纪要 docx 后处理：待办表格版式修复（出稿链第 3 步）。
+"""会议纪要 docx 后处理：按需修复表格版式。
 
 用法：
     python fix_minutes_docx.py <in.docx> <out.docx>
     python fix_minutes_docx.py <in.docx> <out.docx> --widths 1.15,5.5,2.1,2.2,1.5,3.47
     python fix_minutes_docx.py <in.docx> <out.docx> --no-shade
 
-纸型（A4）与 `**加粗**` 已由 article-format v1.5.1 在上游处理，本脚本只修表格：
+保留正文和纸型，只处理表格。
   1. 固定列宽——纪要表（7 列默认，含状态列；6 列旧件与 8 列变体也认）用实测通过的一组比例；
      其他列数按内容长度比例分配（下限 1.0cm），也可用 --widths 显式指定（须与列数一致）
   2. 单元格段落首行缩进清零——首行缩进挂在 Normal 样式上，仅删直接格式无效，
@@ -15,9 +15,7 @@
   3. 行禁止跨页断行（cantSplit）、表头行跨页重复（tblHeader）
   4. 表头行加浅灰底纹（v1.18.1）——七列全是字，同色时读者要数到第三行才认出表头
 
-`--no-shade` 关掉第 4 项。企业的 `enterprise-doc` profile 要求表格无底色，
-`verify_article_style.py` 会因此判一条 FAIL「表0 无底色/隔行着色」。这项底纹是
-纪要为可读性刻意加的，不是错误；需要严格通过版式断言时加 --no-shade 出无底纹版。
+使用 --no-shade 保留原有表头底色。
 """
 
 import copy
@@ -145,10 +143,6 @@ def fix_table(table, widths_cm, shade=True):
 def shade_header_row(table, fill="F2F2F2"):
     """给表头行加浅灰底纹。
 
-    为什么在纪要侧补而不是改 profile：enterprise-doc 的 `table.shading` 是 false
-    （公文表格传统上不加底纹），但纪要待办表 7 列全是字，表头与正文同色时
-    读者要数到第三行才认出哪行是表头（实测渲染）。这是纪要特有的可读性需求，
-    不值得为它去动全局 profile——那会让所有企业公文表格都变底纹。
     """
     if not table.rows:
         return 0

@@ -1,8 +1,6 @@
 # meeting-notes-expert
 
-把会议录音转写、访谈、播客、讲座整理成结构化纪要的 AI 技能。适用于 Claude / ZCode / Codex / Cursor 等任意 SKILL.md 体系。
-
-它和「让模型总结一下这段会议」的区别在于：结构不是固定的章节表,而是先判会议性质再决定取舍；没有内容的章节整节删除,不留占位句；会上定的分工要区分谁真的认领了、谁只是随口一提；出稿后有机器校验,不只靠模型自觉。
+一个入口处理会议纪要、自由总结和通用 Word 文档。可从转写稿提炼要点，也能直接读写、审阅和检查 DOCX。普通文档与总结按内容自主排版，会议纪要按性质选择结构。
 
 ## 核心设计
 
@@ -95,6 +93,7 @@ python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx --source 会议原文.
 整个目录放到技能目录下,任选其一:
 
 ```
+~/.codex/skills/meeting-notes-expert
 ~/.zcode/skills/meeting-notes-expert
 ~/.agents/skills/meeting-notes-expert
 ~/.claude/skills/meeting-notes-expert
@@ -107,40 +106,25 @@ python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx --source 会议原文.
 | 依赖 | 用途 | 缺失时 |
 | --- | --- | --- |
 | Python 3.10+ | 跑 scripts 下的脚本 | 无法出稿校验 |
-| `python-docx` | 读写 docx | `fix_minutes_docx.py` 不可用 |
+| `python-docx` | 读写 docx | 制作、读回和表格处理不可用 |
 | `pymupdf` | PDF 转 PNG 做渲染目检 | 跳过渲染目检 |
 | `jsonschema` | 按 schema 校验导出结构 | 该项降级为 WARN |
-| `article-format` 技能 | docx 排版规范 | 只能出 md,无规范 docx |
-
-前三项与 `jsonschema` 见 `requirements.txt`。`article-format` 是另一个独立技能,通过 `AF_SCRIPTS` 环境变量定位其脚本,不假定固定路径。
-
-`validate_minutes.py` 只用标准库就能跑校验与导出,`jsonschema` 缺失时降级为 WARN 而不是报错。
+| Codex Documents | 批注、文字修订、文档渲染 | 基础制作、读回和检查仍可用，预览可改用 WPS |
 
 ## 用法
 
-出稿分两步:提炼(AI 按 `SKILL.md` 写 md)与出稿(脚本转 docx 并校验)。
-
-**交付物只有一份 docx,落在录音文件所在目录,文件名 `会议纪要-<录音名>.docx`。** md 提炼稿、骨架 docx、渲染 PDF/PNG 全部在系统临时工作目录产生,验证通过后只把成品复制过去并删除临时目录;录音目录里不留任何过程件。细则见 `references/formatting.md` 的「交付落点」。
+在技能目录执行命令。先按要求提炼和核对材料。召开会议时记录中的提议、估算和承诺要分别表述。仅对结构化纪要底稿运行 `python scripts/validate_minutes.py 底稿.md --source 原文.docx`。另备去除内部出处标注的交付正文。
 
 ```bash
-export MNX_SCRIPTS="$HOME/.zcode/skills/meeting-notes-expert/scripts"
-export AF_SCRIPTS="$HOME/.agents/skills/article-format/scripts"
-
-WORK=$(mktemp -d); RECORD_DIR="<录音文件所在目录>"
-cd "$WORK"
-export ARTICLE_OUT_DIR="$WORK"
-python "$AF_SCRIPTS/md2docx.py" 中间.docx --profile formal-doc < 纪要.md
-python "$AF_SCRIPTS/article_style.py" 中间.docx 纪要.docx --profile formal-doc
-python "$MNX_SCRIPTS/fix_minutes_docx.py" 纪要.docx 纪要-终.docx
-python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx --source 会议原文.txt
-# 四层验证全过后才落交付
-cp "$WORK/纪要-终.docx" "$RECORD_DIR/会议纪要-<录音名>.docx"
-rm -rf "$WORK"
+export MNX_SCRIPTS="$PWD/scripts"
+python scripts/word.py create 交付正文.md -o 成稿.docx
+python scripts/word.py check 成稿.docx
+python scripts/word.py read 成稿.docx
+python scripts/word.py tools
+python scripts/word.py render 成稿.docx -o 临时预览
 ```
 
-`md2docx.py` 从 stdin 读正文,输出路径相对 `ARTICLE_OUT_DIR`(未设则 cwd)解析并拒绝逃出该目录,所以必须先设 `ARTICLE_OUT_DIR` 再 `cd` 进工作目录。
-
-换文体要改源稿重跑,不要拿成品重排——`article_style.py` 只换样式,已固化的编号与表格版式不会跟着变。
+批注、带痕迹的替换和复杂文档处理见 [Word 流程](references/formatting.md)。工具从 Codex 安装目录动态定位，亦可用 `DOCUMENTS_SKILL_DIR` 指向可用的 Documents 技能。基础出稿只需要 python-docx，校验 Markdown 可单独运行。插件资源不随本仓分发。
 
 ## 结构化导出
 
@@ -180,13 +164,13 @@ python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx \
 
 ## 输出变体
 
-默认交付完整版,唯一成品是 `会议纪要-<录音名>.docx`。按受众派生三种:
+按用户指定交付原文、总结稿或纪要。纪要有三种受众变体。
 
 - **一页版** — 给未参会的管理层:基本信息 + 结论 + 决策 + 待定,删掉会议内容
 - **分工摘要版** — 贴群或同步执行层:仅列会上被认领的分工,按「@责任人 完成时间 事项」逐行输出(来源是会议内容里的分工叙述句,不是重新生成的任务表)
 - **会前简报版** — 给决策者的单页:事由、背景、关键考量、所需决策、联系人,控制在一页
 
-变体也是 docx,同样落录音目录,文件名加后缀(如 `会议纪要-<录音名>-一页版.docx`),不额外留 md 或中间稿。
+变体也是 docx,同样落录音目录,文件名加后缀(如 `纪要-主题-日期-一页版.docx`),不额外留 md 或中间稿。
 
 另有完整分层版与会前叙事文档两种重型形态,用于需要逐条给出判断依据的评审和方向性会议。
 
@@ -196,7 +180,7 @@ python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx \
 
 几处刻意简化,以及各自的升级路径:
 
-**不做转写。** 转写归上游管线,本技能只做提炼。理由:转写引擎与硬件、密级、语言强相关,混进来会把技能变成平台绑定。它认识的上游只有一件事——转写产物长什么样(`[mm:ss] 说话人N：` 前缀)。任何生成这种格式的工具都能接上。
+**不做转写。** 转写归上游管线,本技能负责提炼、制作和审阅文档。理由:转写引擎与硬件、密级、语言强相关,混进来会把技能变成平台绑定。它认识的上游只有一件事——转写产物长什么样(`[mm:ss] 说话人N：` 前缀)。任何生成这种格式的工具都能接上。
 
 **没有稳定任务 ID。** 待办表每次会议重新编号,跨会只能靠内容匹配。所以同一件事换个说法就会被判成新增,原条目被判成消失。要根治得引入会议系列标识,那是跨会状态服务的范畴,不属于一个出稿技能。
 
@@ -221,6 +205,7 @@ references/
   example-minimal.md        最小成稿示例
 scripts/
   validate_minutes.py       结构校验、溯源核对、结构化导出、跨会索引与结转(含 --selftest 35 项)
+  word.py                   Word 制作、读回、批注、修订和渲染
   fix_minutes_docx.py       表格版式后处理(无表稿为零操作)
   rasterize_pdf.py          PDF 逐页转 PNG
   docx2pdf_wps.ps1          WPS 导出 PDF(Windows)
@@ -237,6 +222,7 @@ python "$MNX_SCRIPTS/validate_minutes.py" --selftest
 
 # 全量回归
 python -I tests/test_all.py
+python -I tests/test_word.py
 ```
 
 `--selftest` 45 项覆盖必需节、行动项列、状态枚举、溯源、未识别章节、编码兜底、骨架导出、跨会滑期、上期结转、源材料后缀分流、跨会跟踪五项缺陷修复。
@@ -258,4 +244,4 @@ python -I tests/test_all.py
 
 ## 版本
 
-当前 v1.21.0。变更历史见 `CHANGELOG.md`。
+当前 v1.25.0。变更历史见 `CHANGELOG.md`。
