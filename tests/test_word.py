@@ -13,7 +13,9 @@ from docx.oxml.ns import qn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import word
-from validate_minutes import validate
+from validate_minutes import export_structured, validate
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "references" / "agenda-example.md"
 
 
 class WordTests(unittest.TestCase):
@@ -112,14 +114,141 @@ class WordTests(unittest.TestCase):
         doc = Document(self.dest)
         self.assertEqual(doc.core_properties.category, "meeting-notes-expert/minutes")
         self.assertIsNone(doc.styles["Meeting Text"].paragraph_format.first_line_indent)
-        self.assertEqual(doc.paragraphs[-1].style.name, "List Bullet")
-        self.assertEqual(doc.paragraphs[3].style.name, "Meeting Lead")
+        self.assertEqual(doc.paragraphs[-1].style.name, "Meeting Text")
+        self.assertEqual(doc.paragraphs[3].style.name, "Meeting Text")
         self.assertEqual(doc.paragraphs[5].style.name, "Heading 2")
         self.assertNotIn(("p", "<!-- page -->"), word.parse_md(text))
         self.assertEqual(validate(self.dest)[0], 0)
         self.assertEqual(meeting_layout.select_kind(Path("会议总结-例.md"), text), "summary")
         self.assertEqual(meeting_layout.select_kind(Path("纪要.md"), text, "document"), "document")
         self.assertEqual(meeting_layout.select_kind(self.md, "# 周会总结稿"), "summary")
+
+    def test_minutes_format2_word_and_export(self):
+        import meeting_layout
+        from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
+        from docx.shared import Cm, Pt
+        from fix_minutes_docx import fix_table
+        with patch.object(meeting_layout, "_fangsong", return_value="仿宋_GB2312"):
+            word.create(EXAMPLE, self.dest)
+        doc = Document(self.dest)
+        sec = doc.sections[0]
+        self.assertAlmostEqual(sec.page_width.cm, 21, places=2)
+        self.assertAlmostEqual(sec.page_height.cm, 29.7, places=2)
+        self.assertEqual(doc.paragraphs[0].text, "会议纪要")
+        self.assertEqual(doc.styles["Title"].paragraph_format.alignment, Align.CENTER)
+        self.assertEqual([p.text for p in doc.paragraphs if p.style.name == "Heading 1"],
+                         ["一、会议目的", "二、会议议程", "三、会议内容摘要",
+                          "四、待办事项", "五、下次会议计划", "六、其他需要说明的事项"])
+        self.assertEqual(str(doc.styles["Heading 1"].font.color.rgb), "E32019")
+        for name in ("Title", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5",
+                     "Meeting Text", "Meeting Details", "Meeting Table"):
+            st = doc.styles[name]
+            large = name in ("Title", "Heading 1")
+            middle = name in ("Heading 2", "Heading 3")
+            face = "宋体" if large else "仿宋" if middle else "仿宋_GB2312"
+            self.assertEqual(st.element.rPr.rFonts.get(qn("w:eastAsia")), face, name)
+            self.assertEqual(st.font.bold, large or middle, name)
+            self.assertEqual(st.font.size, Pt(22 if large else 16), name)
+        table, = doc.tables
+        self.assertEqual([cell.text for cell in table.rows[0].cells],
+                         ["序号", "待办任务内容", "责任人", "协办人", "完成时限", "备注"])
+        self.assertLessEqual(sum(c.width for c in table.columns), Cm(17.41))
+        self.assertTrue(table.rows[0]._tr.xpath("w:trPr/w:tblHeader"))
+        self.assertTrue(all(row._tr.xpath("w:trPr/w:cantSplit") for row in table.rows))
+        for repair in (False, True):
+            if repair:
+                # 模拟旧版红底白字表头、白色数据行底纹。
+                from docx.shared import RGBColor
+                for i, row in enumerate(table.rows):
+                    for cell in row.cells:
+                        fill = OxmlElement("w:shd")
+                        fill.set(qn("w:fill"), "FFFFFF" if i else "C00000")
+                        cell._tc.get_or_add_tcPr().append(fill)
+                        if not i:
+                            cell.paragraphs[0].runs[0].font.color.rgb = RGBColor.from_string("FFFFFF")
+                fix_table(table, [c.width.cm for c in table.columns])
+            self.assertFalse(table._tbl.xpath(".//w:shd"))
+            for cell in table.rows[0].cells:
+                run = cell.paragraphs[0].runs[0]
+                self.assertTrue(run.bold)
+                self.assertEqual(str(run.font.color.rgb), "000000")
+        for path in (EXAMPLE, self.dest):
+            data = export_structured(path)
+            self.assertEqual(data["document_kind"], "agenda")
+            self.assertEqual(data["document_status"], "complete", data["processing_warnings"])
+            self.assertEqual(len(data["basic_info"]), 7)
+            self.assertEqual(len(data["decisions"]), 3)
+            self.assertEqual(data["action_section"], "待办事项")
+            self.assertEqual(len(data["action_items"]), 3)
+            self.assertEqual(data["action_items"][0],
+                             dict(id="1", task="完成试样", owner="林晓", collaborator="周宁",
+                                  due="12月18日", note="逐色留样"))
+
+    def test_minutes_five_levels_renumbered_once(self):
+        import meeting_layout
+        draft = "# 会议纪要\n## 一、会议目的\n### （一）议题\n#### 1. 讨论\n##### （1）说明\n" \
+                "###### ①依据\n### 2026年安排\n#### 3.5米样品\n## 待办任务表"
+        doc = meeting_layout.make_document(draft, "minutes")
+        self.assertEqual([p.text for p in doc.paragraphs],
+                         ["会议纪要", "一、会议目的", "（一）议题", "1. 讨论", "（1）说明", "①依据",
+                          "（二）2026年安排", "1. 3.5米样品", "二、待办事项"])
+
+    def test_minutes_task_section_legacy_names(self):
+        text = EXAMPLE.read_text(encoding="utf-8")
+        for old in ("待办任务表", "待办任务表（最重要）", "待办任务表(最重要)"):
+            self.md.write_text(text.replace("## 待办事项", "## 四、" + old), encoding="utf-8")
+            word.create(self.md, self.dest)
+            doc = Document(self.dest)
+            heading, = [p for p in doc.paragraphs if p.text == "四、待办事项"]
+            heading.text = "四、" + old
+            doc.save(self.dest)
+            for path in (self.md, self.dest):
+                data = export_structured(path)
+                self.assertEqual(data["document_kind"], "agenda")
+                self.assertEqual(data["document_status"], "complete")
+                self.assertEqual(data["action_section"], "待办事项")
+                self.assertEqual(len(data["action_items"]), 3)
+            self.dest.unlink()
+
+    def test_minutes_malformed_agenda(self):
+        text = EXAMPLE.read_text(encoding="utf-8")
+        for old, new in [("主持人：林晓", ""), ("主持人：林晓", "主持人：林晓\n主持人：林晓"),
+                         ("# 会议纪要", "# 会议纪要（模板）"), ("## 会议议程", "## 会议议程\n## 会议议程"),
+                         ("#### 结论/决议", ""), ("责任人 | 协办人", "协办人 | 责任人"),
+                         ("预计时间：2026年12月25日（周五）上午", "预计时间："),
+                         ("| 3 | 寄出样品", "| 5 | 寄出样品"), ("## 会议目的", "## 其他")]:
+            with self.subTest(old=old):
+                self.assertIn(old, text)
+                self.md.write_text(text.replace(old, new, 1), encoding="utf-8")
+                self.assertEqual(export_structured(self.md)["document_status"], "failed")
+
+    def test_minutes_sources_keep_facts_skip_numbering(self):
+        src = "林晓、陈雨和周宁讨论两种颜色的试制，统一验收标准，月底前寄样。"
+        text = EXAMPLE.read_text(encoding="utf-8")
+        word.create(EXAMPLE, self.dest)
+        for path in (EXAMPLE, self.dest):
+            data = export_structured(path, src)
+            self.assertEqual(data["document_status"], "complete", data["processing_warnings"])
+        text = text.replace("| 周宁 | 12月18日", "| 李明 | 12月18日").replace("完成试样", "完成83件试样")
+        self.md.write_text(text, encoding="utf-8")
+        issues = {name: detail for status, name, detail in validate(self.md, src)[1] if status == "WARN"}
+        self.assertIn("李明", issues["协办人溯源"])
+        self.assertIn("83", issues["数字溯源"])
+
+    def test_minutes_no_task_no_false_decision(self):
+        text = EXAMPLE.read_text(encoding="utf-8")
+        text = text[:text.index("| 1 |")] + "| 1 | | | | | |\n\n本次会议未形成待办任务。\n\n" + \
+            text[text.index("## 下次会议计划"):]
+        text = text.replace("两种颜色合并寄送，每份样品附上对应批号。", "未形成决议。")
+        self.md.write_text(text, encoding="utf-8")
+        word.create(self.md, self.dest)
+        for path in (self.md, self.dest):
+            data = export_structured(path)
+            self.assertEqual(data["document_status"], "complete", data["processing_warnings"])
+            self.assertEqual(data["action_items"], [])
+            self.assertEqual(len(data["decisions"]), 2)
+        self.md.write_text(text.replace("本次会议未形成待办任务。", ""), encoding="utf-8")
+        self.assertNotEqual(validate(self.md)[0], 0)
 
     def test_layout_warnings_and_invalid_table(self):
         import meeting_layout
