@@ -32,7 +32,7 @@
     },
     "action_section": {
       "type": ["string", "null"],
-      "description": "会议纪要用待办任务表，历史稿可用待办事项，其他骨架各自指定。"
+      "description": "会议纪要用待办事项，旧版六节模板的表名归入待办事项，其他骨架各自指定。"
     },
     "action_items": {
       "type": "array",

@@ -15,7 +15,7 @@ INK, BODY, GREY, BLUE = "16191F", "303640", "657185", "2368D8"
 BODY_STYLE, LEAD, META, CELL = "Meeting Text", "Meeting Lead", "Meeting Details", "Meeting Table"
 BREAK = "<!-- page -->"
 NUMBER = re.compile(r"^[+−-]?[\d,.]+(?:[%％]|元|万元|米|万米|天|人|次|分)?$")
-MINUTES_RED, TASK_RED = "E32019", "C00000"
+MINUTES_RED, TABLE_RED = "E32019", "C00000"
 TASK_WIDTHS_MM = (17, 49, 22, 22, 34, 30)
 
 
@@ -216,8 +216,14 @@ def _weight(text):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text.replace("**", ""))
 
 
+def is_task_header(cells):
+    return (len(cells) == 6 and cells[1].strip() == "待办任务内容"
+            and cells[3].strip() == "协办人")
+
+
 def _minutes_table(doc, rows):
     count = len(rows[0])
+    task_table = is_task_header(rows[0])
     sec = doc.sections[0]
     width = sec.page_width - sec.left_margin - sec.right_margin
     weights = (TASK_WIDTHS_MM if count == 6 else
@@ -237,7 +243,8 @@ def _minutes_table(doc, rows):
         if i == 0:
             props.append(_element("tblHeader"))
         for j, (cell, value) in enumerate(zip(row.cells, values)):
-            cell._tc.get_or_add_tcPr().append(_element("shd", val="clear", fill=TASK_RED if not i else "FFFFFF"))
+            if not task_table:
+                cell._tc.get_or_add_tcPr().append(_element("shd", val="clear", fill=TABLE_RED if not i else "FFFFFF"))
             cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
             p = cell.paragraphs[0]
             p.style = CELL
@@ -245,7 +252,7 @@ def _minutes_table(doc, rows):
             fmt.keep_with_next = i == 0
             fmt.space_before = fmt.space_after = Pt(4)
             fmt.alignment = Align.LEFT if i and j in (1, count-1) else Align.CENTER
-            _write(p, value, "FFFFFF" if not i else "000000", bold=not i)
+            _write(p, value, "000000" if task_table or i else "FFFFFF", bold=not i)
 
 
 def _table(doc, rows):
@@ -326,8 +333,8 @@ def _numbered_heading(line, level, counters):
     i = counters[level-1]
     clean = re.sub(r"^(?:[一二三四五六七八九十百]+、|[（(][一二三四五六七八九十百\d]+[）)]|"
                    r"\d+[.．、](?!\d)|[①-⑳])\s*", "", line)
-    if level == 1 and clean == "待办任务表":
-        clean += "（最重要）"
+    if level == 1 and clean in ("待办任务表", "待办任务表（最重要）", "待办任务表(最重要)"):
+        clean = "待办事项"
     prefix = (_cn(i) + "、", f"（{_cn(i)}）", f"{i}. ", f"（{i}）",
               chr(0x245f+i) if i <= 20 else f"（{i}）")[level-1]
     return prefix + clean

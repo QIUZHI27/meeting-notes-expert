@@ -7,13 +7,13 @@
     python fix_minutes_docx.py <in.docx> <out.docx> --no-shade
 
 保留正文和纸型，只处理表格。
-  1. 固定列宽，六列待办任务表沿用格式 2 的比例，兼容历史表格。
+  1. 固定列宽，六列待办事项表沿用格式 2 的比例，兼容历史表格。
      其他列数按内容长度比例分配（下限 1.0cm），也可用 --widths 显式指定（须与列数一致）
   2. 单元格段落首行缩进清零——首行缩进挂在 Normal 样式上，仅删直接格式无效，
      须在单元格段落写 w:ind firstLineChars/firstLine=0 显式覆盖，否则窄列
      （如「序号」）首行内容被挤出单元格裁切
   3. 行禁止跨页断行（cantSplit）、表头行跨页重复（tblHeader）
-  4. 待办任务表用红底白字表头，其他表头用浅灰底纹。
+  4. 待办事项表不设底纹，表头黑字加粗，其他表头用浅灰底纹。
 
 使用 --no-shade 保留原有表头底色。
 """
@@ -27,9 +27,9 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, RGBColor
 
 if __package__:
-    from .meeting_layout import TASK_RED, TASK_WIDTHS_MM
+    from .meeting_layout import TASK_WIDTHS_MM, is_task_header
 else:
-    from meeting_layout import TASK_RED, TASK_WIDTHS_MM
+    from meeting_layout import TASK_WIDTHS_MM, is_task_header
 
 # 纪要表实测列宽（cm，合计 15.82 = A4 宽 21 - 两道 2.54 边距 - 0.1 余量）
 # 7 列 = 序号/待办事项/责任人/完成时间/优先级/状态/备注（v1.13.0 起默认，含状态列）
@@ -109,9 +109,7 @@ def zero_cell_indent(table):
 
 
 def _is_task_table(table):
-    return (len(table.columns) == 6 and bool(table.rows)
-            and table.cell(0, 1).text.strip() == "待办任务内容"
-            and table.cell(0, 3).text.strip() == "协办人")
+    return bool(table.rows) and is_task_header([cell.text for cell in table.rows[0].cells])
 
 
 def fix_table(table, widths_cm, shade=True):
@@ -147,11 +145,12 @@ def fix_table(table, widths_cm, shade=True):
         _insert_ordered(trPr, OxmlElement("w:tblHeader"),
                         ("w:jc", "w:tblCellSpacing", "w:ins", "w:del", "w:trPrChange"))
     if shade and _is_task_table(table):
-        shade_header_row(table, fill=TASK_RED)
+        for shd in table._tbl.xpath("w:tblPr/w:shd | w:tr/w:tc/w:tcPr/w:shd"):
+            shd.getparent().remove(shd)
         for cell in table.rows[0].cells:
             for p in cell.paragraphs:
                 for run in p.runs:
-                    run.font.color.rgb = RGBColor.from_string("FFFFFF")
+                    run.font.color.rgb = RGBColor.from_string("000000")
                     run.bold = True
     elif shade:
         shade_header_row(table)

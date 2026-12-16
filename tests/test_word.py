@@ -138,7 +138,7 @@ class WordTests(unittest.TestCase):
         self.assertEqual(doc.styles["Title"].paragraph_format.alignment, Align.CENTER)
         self.assertEqual([p.text for p in doc.paragraphs if p.style.name == "Heading 1"],
                          ["一、会议目的", "二、会议议程", "三、会议内容摘要",
-                          "四、待办任务表（最重要）", "五、下次会议计划", "六、其他需要说明的事项"])
+                          "四、待办事项", "五、下次会议计划", "六、其他需要说明的事项"])
         self.assertEqual(str(doc.styles["Heading 1"].font.color.rgb), "E32019")
         for name in ("Title", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5",
                      "Meeting Text", "Meeting Details", "Meeting Table"):
@@ -157,17 +157,28 @@ class WordTests(unittest.TestCase):
         self.assertTrue(all(row._tr.xpath("w:trPr/w:cantSplit") for row in table.rows))
         for repair in (False, True):
             if repair:
+                # 模拟旧版红底白字表头、白色数据行底纹。
+                from docx.shared import RGBColor
+                for i, row in enumerate(table.rows):
+                    for cell in row.cells:
+                        fill = OxmlElement("w:shd")
+                        fill.set(qn("w:fill"), "FFFFFF" if i else "C00000")
+                        cell._tc.get_or_add_tcPr().append(fill)
+                        if not i:
+                            cell.paragraphs[0].runs[0].font.color.rgb = RGBColor.from_string("FFFFFF")
                 fix_table(table, [c.width.cm for c in table.columns])
+            self.assertFalse(table._tbl.xpath(".//w:shd"))
             for cell in table.rows[0].cells:
-                self.assertEqual(cell._tc.xpath("w:tcPr/w:shd/@w:fill"), ["C00000"])
-                self.assertEqual(str(cell.paragraphs[0].runs[0].font.color.rgb), "FFFFFF")
+                run = cell.paragraphs[0].runs[0]
+                self.assertTrue(run.bold)
+                self.assertEqual(str(run.font.color.rgb), "000000")
         for path in (EXAMPLE, self.dest):
             data = export_structured(path)
             self.assertEqual(data["document_kind"], "agenda")
             self.assertEqual(data["document_status"], "complete", data["processing_warnings"])
             self.assertEqual(len(data["basic_info"]), 7)
             self.assertEqual(len(data["decisions"]), 3)
-            self.assertEqual(data["action_section"], "待办任务表")
+            self.assertEqual(data["action_section"], "待办事项")
             self.assertEqual(len(data["action_items"]), 3)
             self.assertEqual(data["action_items"][0],
                              dict(id="1", task="完成试样", owner="林晓", collaborator="周宁",
@@ -180,7 +191,24 @@ class WordTests(unittest.TestCase):
         doc = meeting_layout.make_document(draft, "minutes")
         self.assertEqual([p.text for p in doc.paragraphs],
                          ["会议纪要", "一、会议目的", "（一）议题", "1. 讨论", "（1）说明", "①依据",
-                          "（二）2026年安排", "1. 3.5米样品", "二、待办任务表（最重要）"])
+                          "（二）2026年安排", "1. 3.5米样品", "二、待办事项"])
+
+    def test_minutes_task_section_legacy_names(self):
+        text = EXAMPLE.read_text(encoding="utf-8")
+        for old in ("待办任务表", "待办任务表（最重要）", "待办任务表(最重要)"):
+            self.md.write_text(text.replace("## 待办事项", "## 四、" + old), encoding="utf-8")
+            word.create(self.md, self.dest)
+            doc = Document(self.dest)
+            heading, = [p for p in doc.paragraphs if p.text == "四、待办事项"]
+            heading.text = "四、" + old
+            doc.save(self.dest)
+            for path in (self.md, self.dest):
+                data = export_structured(path)
+                self.assertEqual(data["document_kind"], "agenda")
+                self.assertEqual(data["document_status"], "complete")
+                self.assertEqual(data["action_section"], "待办事项")
+                self.assertEqual(len(data["action_items"]), 3)
+            self.dest.unlink()
 
     def test_minutes_malformed_agenda(self):
         text = EXAMPLE.read_text(encoding="utf-8")

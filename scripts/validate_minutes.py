@@ -5,7 +5,7 @@
 按会议版章节名校验，仅适用会议场景的会议纪要；讲座、访谈、播客等通用总结不强制。
 做四件事：
   1) 结构：常规纪要六节齐备，按 minutes-schema.json 校验，兼容历史稿；
-  2) 版式：七项基本信息逐行排列，六列待办任务表，其他文种按各自骨架检查；
+  2) 版式：七项基本信息逐行排列，六列待办事项表，其他文种按各自骨架检查；
   3) 文风：正文不得出现「待确认/存疑/转写亦作」等禁用标注，决策不得写成「讨论了…」；
   4) 溯源（给了 --source 才做）：成稿中的数字必须出现在源材料；待办责任人必须出现在源材料。
 
@@ -53,8 +53,8 @@ _SECTIONS_FALLBACK = {
     "kinds": {
         "agenda": {"label": "会议纪要（议题与待办）",
                    "basic_fields": ["会议主题", "会议时间", "会议地点", "主持人", "记录人", "参会人员", "缺席人员"],
-                   "required": ["会议目的", "会议议程", "会议内容摘要", "待办任务表", "下次会议计划", "其他需要说明的事项"],
-                   "action_section": "待办任务表",
+                   "required": ["会议目的", "会议议程", "会议内容摘要", "待办事项", "下次会议计划", "其他需要说明的事项"],
+                   "action_section": "待办事项",
                    "action_columns": ["序号", "待办任务内容", "责任人", "协办人", "完成时限", "备注"]},
         "meeting": {"label": "会议纪要", "required": ["会议结论", "会议内容"],
                     "conditional": ["关键决策", "无人认领事项",
@@ -502,7 +502,7 @@ def split_sections(blocks):
             if m:
                 raw_name = m.group(1).strip()
                 name = strip_heading_number(raw_name)
-                if name in ("待办任务表（最重要）", "待办任务表(最重要)"):
+                if name in ("待办任务表", "待办任务表（最重要）", "待办任务表(最重要)"):
                     name = AGENDA["action_section"]
                 # 通用总结的章节名也要认成节，否则「## 核心结论」会被当成基本信息区的
                 # 后续文本吞掉，类型判定永远命不中（实测：访谈总结被判成缺四个会议节）
@@ -871,8 +871,9 @@ def detect_kind(sections):
     export_structured() 里却写死 REQUIRED（会议版），于是同一份复盘稿
     校验报「PASS 必需节齐备 [复盘会]」、导出报「状态 failed」——两套判据必然漂移（实测）。
     """
-    if ("会议内容摘要" in sections or AGENDA["action_section"] in sections
-            or sum(name in sections for name in AGENDA["required"]) >= 2):
+    # “待办事项”也是历史稿的节名，不能凭这一节切换到六节模板。
+    markers = set(AGENDA["required"]) - {AGENDA["action_section"]}
+    if "会议内容摘要" in sections or len(markers.intersection(sections)) >= 2:
         return "agenda"
     is_retro = all(k in sections for k in _kind_required("retro")[:3])
     is_standup = ("进度" in sections and "计划" in sections and "阻塞" in sections
@@ -969,13 +970,13 @@ def _check_agenda(blocks, basic, sections, topics, ok, bad):
     rows, _ = _first_table(entries)
     if (header != AGENDA["action_columns"] or any(len(r) != 6 for r in rows)
             or sum(tag == "t" for tag, _ in entries) != 1):
-        bad("待办任务表", "仅保留一张六列表，表头为" + "、".join(AGENDA["action_columns"]))
+        bad("待办事项", "仅保留一张六列表，表头为" + "、".join(AGENDA["action_columns"]))
     elif any(it["id"] != str(i) for i, it in enumerate(items, 1)):
-        bad("待办任务表", "任务序号应从 1 连续排列")
+        bad("待办事项", "任务序号应从 1 连续排列")
     elif not items and not re.search(r"未形成|未明确|无待办|无新增", section_text(entries)):
-        bad("待办任务表", "没有待办时保留表头，并写明本次会议未形成待办任务")
+        bad("待办事项", "没有待办时保留表头，并写明本次会议未形成待办任务")
     else:
-        ok("待办任务表", f"六列，共 {len(items)} 项")
+        ok("待办事项", f"六列，共 {len(items)} 项")
     return items, header
 
 
