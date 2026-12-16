@@ -15,6 +15,27 @@ INK, BODY, GREY, BLUE = "16191F", "303640", "657185", "2368D8"
 BODY_STYLE, LEAD, META, CELL = "Meeting Text", "Meeting Lead", "Meeting Details", "Meeting Table"
 BREAK = "<!-- page -->"
 NUMBER = re.compile(r"^[+−-]?[\d,.]+(?:[%％]|元|万元|米|万米|天|人|次|分)?$")
+MINUTES_RED, TASK_RED = "E32019", "C00000"
+TASK_WIDTHS_MM = (17, 49, 22, 22, 34, 30)
+
+
+def _fangsong():
+    """优先用指定字库。Windows 缺旧版字库时显式用仿宋，避免渲染器误选粗黑体。"""
+    try:
+        import winreg
+    except ImportError:
+        return "仿宋_GB2312"
+    installed = []
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") as key:
+                for i in range(winreg.QueryInfoKey(key)[1]):
+                    installed.append(winreg.EnumValue(key, i)[0].casefold())
+        except OSError:
+            continue
+    if any("仿宋_gb2312" in f or "fangsong_gb2312" in f for f in installed):
+        return "仿宋_GB2312"
+    return "仿宋" if any(f.startswith(("仿宋 ", "fangsong ")) for f in installed) else "仿宋_GB2312"
 
 
 def select_kind(source, text, kind="auto"):
@@ -25,7 +46,8 @@ def select_kind(source, text, kind="auto"):
         if re.match(prefix, label):
             return mode
     headings = {s.strip() for s in re.findall(r"^##[ \t]+(.+)$", text, re.M)}
-    if {"会议结论", "会议内容"} <= headings:
+    if ({"会议结论", "会议内容"} <= headings
+            or any(re.fullmatch(r"(?:[一二三四五六]、\s*)?会议内容摘要", h) for h in headings)):
         return "minutes"
     title = re.search(r"^#\s+(.+)$", text, re.M)
     if title and title[1].endswith(("会议纪要", "会议总结", "总结稿")):
@@ -95,6 +117,30 @@ def _bullet_style(doc):
     numbering.get_or_add_numId().val = nums.add_num(index).numId
 
 
+def _minutes_styles(doc):
+    """格式 2，标题层级由原生 Word 样式表达，编号在纯文本中也可见。"""
+    sec = doc.sections[0]
+    face = _fangsong()
+    sec.left_margin = sec.right_margin = Cm(1.8)
+    title = _style(doc, "Title", 22, 34, after=10, bold=True, face="宋体", color="000000")
+    title.alignment = Align.CENTER
+    for level in range(1, 6):
+        major = level == 1
+        _style(doc, f"Heading {level}", 22 if major else 16, 33 if major else 25,
+               before=10 if major else 5, after=3 if major else 1,
+               bold=level <= 3, face="宋体" if major else ("仿宋" if level <= 3 else face),
+               color=MINUTES_RED if major else "000000")
+    _style(doc, BODY_STYLE, 16, 25, after=3, face=face, color="000000")
+    _style(doc, META, 16, 25, after=2, face=face, color="000000")
+    _style(doc, CELL, 16, 22, after=0, face=face, color="000000")
+    for name in ("Title", BODY_STYLE, META, CELL, *(f"Heading {i}" for i in range(1, 6))):
+        style = doc.styles[name]
+        style.font.name = "宋体" if name in ("Title", "Heading 1") else "仿宋"
+        # Word 默认标题主题含字符间距、字体和字色，不能覆盖指定的中文字号和颜色。
+        for elem in style.element.rPr.xpath("./w:spacing | ./w:kern"):
+            elem.getparent().remove(elem)
+
+
 def _configure(doc, kind):
     section = doc.sections[0]
     section.page_width, section.page_height = Cm(21), Cm(29.7)
@@ -121,6 +167,8 @@ def _configure(doc, kind):
     foot.add_run("-")
     foot._p.append(_element("fldSimple", instr="PAGE"))
     foot.add_run("-")
+    if kind == "minutes":
+        _minutes_styles(doc)
 
 
 def _write(p, text, color=None, bold=False):
@@ -166,6 +214,38 @@ def _blocks(lines):
 
 def _weight(text):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text.replace("**", ""))
+
+
+def _minutes_table(doc, rows):
+    count = len(rows[0])
+    sec = doc.sections[0]
+    width = sec.page_width - sec.left_margin - sec.right_margin
+    weights = (TASK_WIDTHS_MM if count == 6 else
+               [max(8, min(36, max(map(_weight, col)))) for col in zip(*rows)])
+    table = doc.add_table(rows=0, cols=count)
+    table.alignment, table.autofit = WD_TABLE_ALIGNMENT.CENTER, False
+    borders = _element("tblBorders")
+    for edge in ("top", "bottom", "left", "right", "insideH", "insideV"):
+        borders.append(_element(edge, val="single", sz=5, color="505050"))
+    table._tbl.tblPr.append(borders)
+    for column, weight in zip(table.columns, weights):
+        column.width = int(width * weight / sum(weights))
+    for i, values in enumerate(rows):
+        row = table.add_row()
+        props = row._tr.get_or_add_trPr()
+        props.append(_element("cantSplit"))
+        if i == 0:
+            props.append(_element("tblHeader"))
+        for j, (cell, value) in enumerate(zip(row.cells, values)):
+            cell._tc.get_or_add_tcPr().append(_element("shd", val="clear", fill=TASK_RED if not i else "FFFFFF"))
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            p = cell.paragraphs[0]
+            p.style = CELL
+            fmt = p.paragraph_format
+            fmt.keep_with_next = i == 0
+            fmt.space_before = fmt.space_after = Pt(4)
+            fmt.alignment = Align.LEFT if i and j in (1, count-1) else Align.CENTER
+            _write(p, value, "FFFFFF" if not i else "000000", bold=not i)
 
 
 def _table(doc, rows):
@@ -230,17 +310,44 @@ def _chapter_index(doc, chapters):
         p._p.append(link)
 
 
+def _cn(n):
+    digits = "零一二三四五六七八九"
+    if n < 10:
+        return digits[n]
+    if n >= 100:
+        return str(n)
+    return (digits[n // 10] if n >= 20 else "") + "十" + (digits[n % 10] if n % 10 else "")
+
+
+def _numbered_heading(line, level, counters):
+    """重复排版时替换现有编号，保留议题名称中的年份、金额等数字。"""
+    counters[level-1] += 1
+    counters[level:] = [0] * (5-level)
+    i = counters[level-1]
+    clean = re.sub(r"^(?:[一二三四五六七八九十百]+、|[（(][一二三四五六七八九十百\d]+[）)]|"
+                   r"\d+[.．、](?!\d)|[①-⑳])\s*", "", line)
+    if level == 1 and clean == "待办任务表":
+        clean += "（最重要）"
+    prefix = (_cn(i) + "、", f"（{_cn(i)}）", f"{i}. ", f"（{i}）",
+              chr(0x245f+i) if i <= 20 else f"（{i}）")[level-1]
+    return prefix + clean
+
+
 def make_document(text, kind):
     doc = Document()
     _configure(doc, kind)
     title, section = "", ""
     page = False
     chapters = []
+    counters = [0] * 5
     for block in _blocks(text.splitlines()):
         if isinstance(block, list):
             if page:
                 raise ValueError("分页标记后请先写标题或说明，避免表格失去上下文")
-            _table(doc, block)
+            if kind == "minutes":
+                _minutes_table(doc, block)
+            else:
+                _table(doc, block)
             continue
         if block == BREAK:
             page = bool(doc.paragraphs or doc.tables)
@@ -269,6 +376,13 @@ def make_document(text, kind):
                 title = line.replace("**", "")
             elif level == 1:
                 section = line
+            if kind == "minutes" and level:
+                line = _numbered_heading(line, level, counters)
+        elif kind == "minutes":
+            p = doc.add_paragraph(style=BODY_STYLE if section else META)
+            line = re.sub(r"^[-*>]\s+", "", line)
+            if not section:
+                p.paragraph_format.keep_with_next = True
         elif line.startswith("> "):
             if kind == "summary" and title and not section:
                 section = "全文概要"
@@ -277,11 +391,7 @@ def make_document(text, kind):
             line = line[2:]
         elif not section and re.match(r"^(会议日期|会议时间|会议地点|会议性质|参会人员|主持人|记录人|日期|录音时长)[：:]", line):
             p = doc.add_paragraph(style=META)
-        elif kind == "minutes" and section == "会议结论":
-            p = doc.add_paragraph(style=LEAD)
-            line = re.sub(r"^[-*] ", "", line)
-        elif line.startswith(("- ", "* ")) or (kind == "minutes" and section in
-                ("关键决策", "待定与开放问题", "风险与顾虑", "会议内容")):
+        elif line.startswith(("- ", "* ")):
             p = doc.add_paragraph(style="List Bullet")
             line = re.sub(r"^[-*] ", "", line)
         else:

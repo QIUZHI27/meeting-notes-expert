@@ -4,8 +4,8 @@
 
 按会议版章节名校验，仅适用会议场景的会议纪要；讲座、访谈、播客等通用总结不强制。
 做四件事：
-  1) 结构：必需节齐备（会议结论/关键决策/待办事项/会议内容），按 minutes-schema.json 校验；
-  2) 版式：待办表六列、优先级枚举合法、基本信息区不得是表格；
+  1) 结构：常规纪要六节齐备，按 minutes-schema.json 校验，兼容历史稿；
+  2) 版式：七项基本信息逐行排列，六列待办任务表，其他文种按各自骨架检查；
   3) 文风：正文不得出现「待确认/存疑/转写亦作」等禁用标注，决策不得写成「讨论了…」；
   4) 溯源（给了 --source 才做）：成稿中的数字必须出现在源材料；待办责任人必须出现在源材料。
 
@@ -51,6 +51,11 @@ def _load_sections():
 
 _SECTIONS_FALLBACK = {
     "kinds": {
+        "agenda": {"label": "会议纪要（议题与待办）",
+                   "basic_fields": ["会议主题", "会议时间", "会议地点", "主持人", "记录人", "参会人员", "缺席人员"],
+                   "required": ["会议目的", "会议议程", "会议内容摘要", "待办任务表", "下次会议计划", "其他需要说明的事项"],
+                   "action_section": "待办任务表",
+                   "action_columns": ["序号", "待办任务内容", "责任人", "协办人", "完成时限", "备注"]},
         "meeting": {"label": "会议纪要", "required": ["会议结论", "会议内容"],
                     "conditional": ["关键决策", "无人认领事项",
                                     "风险与顾虑", "时间线", "分歧与转折条件"],
@@ -92,6 +97,8 @@ _SECTIONS_FALLBACK = {
 
 _SECTIONS = _load_sections()
 _KINDS = _SECTIONS["kinds"]
+_KINDS.setdefault("agenda", _SECTIONS_FALLBACK["kinds"]["agenda"])
+AGENDA = _KINDS["agenda"]
 
 
 def _kind_required(kind):
@@ -166,7 +173,7 @@ RELATIVE_TIME_RE = re.compile(
     r"(?:本周|下周|这周)[一二三四五六日天]|[周星期][一二三四五六日天]前|月底前|下月初")
 DATE_RE = re.compile(r"\d{4}\s*[-/年]\s*\d{1,2}\s*[-/月]\s*\d{1,2}\s*[日号]?|\d{1,2}\s*月\s*\d{1,2}\s*[日号]")
 RISK_TIERS = {"可行", "待补", "待核", "不可行"}
-# 待办表两套列序：七列（现行，含状态）与六列（v1.12.0 及以前的历史件）。
+# 旧版待办事项表的两套列序。格式 2 的六列定义见 AGENDA["action_columns"]。
 # 六列件不判缺状态，只告警提示补——历史归档件重跑校验不该集体报错。
 ACTION_COLUMNS_7 = ["序号", "待办事项", "责任人/责任部门", "完成时间", "优先级", "状态", "备注"]
 ACTION_COLUMNS_6 = ["序号", "待办事项", "责任人/责任部门", "完成时间", "优先级", "备注"]
@@ -177,6 +184,7 @@ ACTION_COLUMNS_FORMAL = ["序号", "待办事项", "责任人/责任部门", "�
 ACTION_COLUMNS = ACTION_COLUMNS_7
 ACTION_COLUMN_SETS = (ACTION_COLUMNS_7, ACTION_COLUMNS_6, ACTION_COLUMNS_FORMAL)
 ACTION_FIELD_MAP = {"序号": "id", "待办事项": "task", "责任人/责任部门": "owner",
+                    "待办任务内容": "task", "协办人": "collaborator", "完成时限": "due",
                     "责任人": "owner", "完成时间": "due", "优先级": "priority",
                     "状态": "status", "备注": "note"}
 PRIORITIES = {"高", "中", "低", "待定"}
@@ -421,7 +429,9 @@ def parse_md(text):
             table = None
             continue
         if line.lstrip().startswith("|"):
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            cells = [c.strip().replace(r"\|", "|") for c in re.split(r"(?<!\\)\|", line.strip()[1:])]
+            if cells and cells[-1] == "" and line.endswith("|"):
+                cells.pop()
             if cells and all(set(c) <= set("-: ") for c in cells):
                 continue
             if table is None:
@@ -472,7 +482,7 @@ def parse_docx(path):
 def split_sections(blocks):
     basic, sections, basic_table = {}, {}, False
     cur = None
-    known = (set(ALL_SECTIONS) | set(GENERIC_SECTIONS) | set(MEETING_SUB_SECTIONS)
+    known = (set(ALL_SECTIONS) | set(GENERIC_SECTIONS) | set(MEETING_SUB_SECTIONS) | set(AGENDA["required"])
              | set(LAYERED_REQUIRED) | set(LAYERED_OPTIONAL) | set(GOV_SECTIONS)
              | set(_SECTIONS.get("gov_section_aliases", {}).get("会议议定事项", []))
              | set(_SECTIONS.get("gov_section_aliases", {}).get("会议概况", [])))
@@ -492,6 +502,8 @@ def split_sections(blocks):
             if m:
                 raw_name = m.group(1).strip()
                 name = strip_heading_number(raw_name)
+                if name in ("待办任务表（最重要）", "待办任务表(最重要)"):
+                    name = AGENDA["action_section"]
                 # 通用总结的章节名也要认成节，否则「## 核心结论」会被当成基本信息区的
                 # 后续文本吞掉，类型判定永远命不中（实测：访谈总结被判成缺四个会议节）
                 cur = name if name in known else None
@@ -598,7 +610,7 @@ def _first_table(entries):
 def collect_action_items(entries):
     """取待办节的第一张表，按表头名映射成字段。
 
-    六列旧件（无状态）与七列新件都认：按表头文字映射，不按位置硬取，
+    按表头区分格式 2 和历史六列、七列表，按表头文字映射，不按位置硬取，
     这样列序调整或加列不会静默错位。列数不对时仍返回，让列名断言报出来。
     """
     rows, header = _first_table(entries)
@@ -607,6 +619,9 @@ def collect_action_items(entries):
     keys = [ACTION_FIELD_MAP.get(h, "") for h in header]
     items = []
     for cells in rows:
+        # 空白模板的预留行（只有序号）不能导出成实际任务。
+        if header == AGENDA["action_columns"] and not any(c.strip("—- ") for c in cells[1:]):
+            continue
         item = {k: "" for k in ("id", "task", "owner", "due", "priority",
                                 "status", "note", "source", "strength")}
         for i, key in enumerate(keys):
@@ -635,6 +650,8 @@ def _schema_item(it):
     """
     out = {k: it[k] for k in ("id", "task", "owner", "due", "priority", "note")
            if it.get(k) not in (None, "")}
+    if "collaborator" in it:
+        out.update(collaborator=it["collaborator"], note=it.get("note", ""))
     for k in ("status", "strength", "source"):
         if it.get(k):
             out[k] = it[k]
@@ -854,6 +871,9 @@ def detect_kind(sections):
     export_structured() 里却写死 REQUIRED（会议版），于是同一份复盘稿
     校验报「PASS 必需节齐备 [复盘会]」、导出报「状态 failed」——两套判据必然漂移（实测）。
     """
+    if ("会议内容摘要" in sections or AGENDA["action_section"] in sections
+            or sum(name in sections for name in AGENDA["required"]) >= 2):
+        return "agenda"
     is_retro = all(k in sections for k in _kind_required("retro")[:3])
     is_standup = ("进度" in sections and "计划" in sections and "阻塞" in sections
                   and not is_retro)
@@ -879,6 +899,84 @@ def detect_kind(sections):
     if any(k in sections for k in FORMAL_EXTRA):
         return "formal"
     return "meeting"
+
+
+def strip_agenda_numbering(text):
+    """剥离题号、列表序号和日期附带的星期，保留实际数字参与溯源。"""
+    text = re.sub(r"(?<=日)[ \t]*[（(](?:周|星期)[一二三四五六日天][）)]", "", text)
+    text = re.sub(r"(?m)^[ \t]*(?:#{1,6}[ \t]+)?(?:[（(][一二三四五六七八九十百\d]+[）)]|"
+                  r"\d+[.．、](?!\d)|[①-⑳])?[ \t]*", "", text)
+    return re.sub(r"(?m)^议题[一二三四五六七八九十百\d]+[：:]", "", text)
+
+
+def agenda_topics(entries):
+    """按议题读取讨论和决议，兼容行内标签、独立标签和 Word 的带编号标题。"""
+    topics, current, field = [], None, None
+    for tag, value in entries:
+        if tag != "p" or not value.strip():
+            continue
+        line = strip_md_marks(value.strip())
+        label = strip_heading_number(re.sub(r"^#{1,6}\s+", "", line))
+        match = re.match(r"^(核心讨论|结论[/／]决议|结论|决议)(?:[：:]\s*|$)(.*)", label)
+        if match:
+            if current is None:
+                continue
+            field = "discussion" if match[1] == "核心讨论" else "decision"
+            if match[2]:
+                current[field].append(match[2])
+        elif re.match(r"^###\s", line) or re.match(r"^议题[一二三四五六七八九十\d]*[：:]", label):
+            current = {"title": label, "discussion": [], "decision": []}
+            topics.append(current)
+            field = None
+        elif current is not None and field:
+            current[field].append(label if line.startswith("#") else line)
+    return topics
+
+
+def _agenda_decisions(topics):
+    return [text for topic in topics for text in topic["decision"]
+            if not re.match(r"^(?:本次会议)?(?:未形成|未达成|暂未形成|尚未形成|暂无决议|待定|—)", text)]
+
+
+def _check_agenda(blocks, basic, sections, topics, ok, bad):
+    fields, required = AGENDA["basic_fields"], AGENDA["required"]
+    labels = [m[1].strip() for tag, value in blocks if tag == "p"
+              and (m := HEADING_RE.match(value.strip()))]
+    preamble = []
+    for tag, value in blocks:
+        if tag != "p" or not value.strip():
+            continue
+        if HEADING_RE.match(value.strip()):
+            break
+        preamble.append(value.strip())
+    if not preamble or not re.fullmatch(r"#\s+会议纪要", preamble[0]):
+        bad("会议纪要标题", "请将文档标题设为「会议纪要」")
+    if list(basic) != fields or len(preamble) != len(fields) + 1:
+        bad("七项会议信息", "按顺序逐行填写" + "、".join(fields) + "，未明确填 —")
+    if list(sections) != required or len(labels) != len(required):
+        bad("章节次序", "六节应各出现一次，顺序为" + "、".join(required))
+    if not topics:
+        bad("会议内容摘要", "缺少议题标题")
+    for i, topic in enumerate(topics, 1):
+        if not topic["discussion"] or not topic["decision"]:
+            bad(f"议题{i}", "每个议题都需填写核心讨论和结论/决议")
+    plan = section_text(sections.get("下次会议计划", []))
+    if (not re.search(r"(?m)^预计时间[：:][ \t]*\S", plan)
+            or not re.search(r"(?m)^预计议题[：:]\s*\S", plan)):
+        bad("下次会议计划", "需分别列出预计时间和预计议题")
+    entries = sections.get(AGENDA["action_section"], [])
+    items, header = collect_action_items(entries)
+    rows, _ = _first_table(entries)
+    if (header != AGENDA["action_columns"] or any(len(r) != 6 for r in rows)
+            or sum(tag == "t" for tag, _ in entries) != 1):
+        bad("待办任务表", "仅保留一张六列表，表头为" + "、".join(AGENDA["action_columns"]))
+    elif any(it["id"] != str(i) for i, it in enumerate(items, 1)):
+        bad("待办任务表", "任务序号应从 1 连续排列")
+    elif not items and not re.search(r"未形成|未明确|无待办|无新增", section_text(entries)):
+        bad("待办任务表", "没有待办时保留表头，并写明本次会议未形成待办任务")
+    else:
+        ok("待办任务表", f"六列，共 {len(items)} 项")
+    return items, header
 
 
 def validate(path, source_text=None, strict=False):
@@ -917,6 +1015,8 @@ def validate(path, source_text=None, strict=False):
     # 类型判定：复盘/站会/分层版有各自独有的必填节，通用总结靠专属节名识别，
     # 都不命中才按常规会议（正式会议是常规 + 法定要素节）。判据与导出器共用 detect_kind。
     kind = detect_kind(sections)
+    is_agenda = kind == "agenda"
+    topics = agenda_topics(sections.get("会议内容摘要", [])) if is_agenda else []
     is_retro = kind == "retro"
     is_standup = kind == "standup"
     is_layered = kind == "layered"
@@ -1018,7 +1118,9 @@ def validate(path, source_text=None, strict=False):
                 ok("文体", f"「会议…」句 {len(meeting_led)} 处，无逐段点名发言人的总结体特征")
 
     decisions = collect_decisions(sections.get("关键决策", []))
-    if is_layered:
+    if is_agenda:
+        decisions = _agenda_decisions(topics)
+    elif is_layered:
         # 完整分层版把决策写进「会议决策摘要」的 1.2 节，不在独立章节里。
         # 只验这一节非空且不出现讨论句式——分节层级由模板负责，校验器不解析 1.1/1.2 编号。
         summary_entries = collect_decisions(sections.get("会议决策摘要", []))
@@ -1157,7 +1259,9 @@ def validate(path, source_text=None, strict=False):
         else:
             bad("法定要素", "本节内容过短，法定要素需含法定人数/表决结果等实际记录")
 
-    if is_layered:
+    if is_agenda:
+        items, header = _check_agenda(blocks, basic, sections, topics, ok, bad)
+    elif is_layered:
         # 分层版的行动项表列名与默认待办表同源，但不要求必须有行——方案评审类常常
         # 只有「各方补材料」这一两件事，空表加说明也合法。
         items, header = collect_action_items(sections.get("行动项", []))
@@ -1216,8 +1320,7 @@ def validate(path, source_text=None, strict=False):
             else:
                 bad("待办表列名", "应为 " + "/".join(ACTION_COLUMNS_7) + "，实为 " + "/".join(header))
         elif "待办事项" not in sections:
-            # 新稿的标准形态：无待办节。历史稿也允许整节缺失（旧条件节口径）。
-            ok("待办表", "无待办节（现行口径：分工由会议内容承载）")
+            ok("待办表", "历史叙述式纪要允许省略待办节")
         elif "未形成行动事项" in section_text(sections.get("待办事项", [])):
             ok("待办表", "声明未形成行动事项")
         else:
@@ -1231,7 +1334,7 @@ def validate(path, source_text=None, strict=False):
                 bad(f"待办第{i}行", "责任人列缺失（无责任人应填「待定」）")
             if not it["due"]:
                 bad(f"待办第{i}行", "完成时间列缺失（未定时应填「待定」）")
-            if it["priority"] not in PRIORITIES:
+            if not is_agenda and it["priority"] not in PRIORITIES:
                 bad(f"待办第{i}行", f"优先级「{it['priority']}」不在 高/中/低/待定 内")
             # 状态列只在表里确实有状态列时才判——六列旧件没有这一列，判它等于逼历史件返工
             has_status_col = "状态" in (header or [])
@@ -1309,14 +1412,14 @@ def validate(path, source_text=None, strict=False):
         try:
             import jsonschema
             schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-            action_section = _kind_action_section("meeting")
+            action_section = _kind_action_section(kind)
             # 同上：历史稿带待办表时 schema 侧也要能把该节挂上，否则导出与校验口径打架。
             if action_section is None and sections.get("待办事项"):
                 action_section = "待办事项"
             payload = {
                 "schema_version": 4,
-                "document_kind": "meeting",
-                "document_kind_label": _KINDS["meeting"]["label"],
+                "document_kind": kind,
+                "document_kind_label": _KINDS[kind]["label"],
                 "meeting_type": (basic.get("会议性质") or "").strip(),
                 "basic_info": basic,
                 "sections": {k: section_text(v) for k, v in sections.items()},
@@ -1351,6 +1454,8 @@ def validate(path, source_text=None, strict=False):
         # 受检稿同样剥时间戳：会议纪要本不该有，但通用总结（播客章节、讲座术语）
         # 按规范要保留时刻，不剥就会把 00/01/20 这类时刻数字当成编造（实测告警）。
         body_for_nums = TS_LOOSE_RE.sub(" ", body)
+        if is_agenda:
+            body_for_nums = strip_agenda_numbering(body_for_nums)
         # 行首的列表序号也不是事实数据：决策列表的「1.」「2.」会被当成编造数字（实测）。
         # 只剥行首带标点的序号，不剥行内数字——「共 3 项」这种是正文事实，要保留。
         body_for_nums = re.sub(r"(?m)^\s*\d+[.、)]\s+", "", body_for_nums)
@@ -1430,6 +1535,13 @@ def validate(path, source_text=None, strict=False):
             ok("责任人溯源", f"{len(set(owners))} 位责任人均在源材料中出现")
         else:
             ok("责任人溯源", "无可核对的责任人（均为待定/未指定）")
+        if is_agenda:
+            helpers = {name.strip() for item in items
+                       for name in re.split(r"[、，,；;]", item.get("collaborator", ""))}
+            unknown_helpers = sorted(name for name in helpers if name and name not in OWNER_PLACEHOLDERS
+                                     and not name.endswith(ORG_SUFFIX_LIST) and name not in src)
+            if unknown_helpers:
+                warn("协办人溯源", "源材料未出现：" + "、".join(unknown_helpers))
 
         # 出处溯源：备注列标了「出处：…」的行，锚点须能在源文里找到。
         # 锚点可能写成时间戳（00:35）或引文片段，两种都按归一化后的子串匹配。
@@ -1482,7 +1594,7 @@ def validate(path, source_text=None, strict=False):
             bad("决策锚点", "以下决策的出处锚点不成立：" + "；".join(misplaced[:3]))
         elif any(a for _, a in decision_entries):
             ok("决策锚点", f"{sum(1 for _, a in decision_entries if a)} 条决策锚点均成立")
-        if no_anchor and not misplaced:
+        if no_anchor and not misplaced and not is_agenda:
             warn("决策锚点", f"{len(no_anchor)} 条决策未标出处，建议补「（出处：L42「原文片段」）」："
                  + "；".join(no_anchor[:3]))
 
@@ -1522,7 +1634,7 @@ def validate(path, source_text=None, strict=False):
     # 的证据位——引文必须能在源文里逐字找到，编不出来。
     # 只对会议类骨架判（通用总结另有「受访者原话」节承担同一职责）；
     # 只在给了源材料时判——无源文无法核对，此时要求引文反而会诱导编造。
-    if source_text and not is_generic and not (is_retro or is_standup):
+    if source_text and not is_generic and not (is_retro or is_standup or is_agenda):
         content_body = section_text(sections.get("会议内容", []))
         quotes = re.findall(r"[「“\"]([^」”\"]{4,80})[」”\"]", content_body)
         if not quotes:
@@ -2508,6 +2620,7 @@ def append_index(index_path, data, meeting_date, prev=None):
             "due": it.get("due", ""),
             "status": it.get("status", ""),
             "priority": it.get("priority", ""),
+            **({"collaborator": it["collaborator"]} if "collaborator" in it else {}),
             "strength": it.get("strength", ""),
             "slips": slips,
         })
@@ -2686,12 +2799,12 @@ def export_structured(path, source_text=None):
     basic, sections, _, _unknown = split_sections(blocks)
     kind = detect_kind(sections)
     action_section = _kind_action_section(kind)
-    # 2026-12-07 起会议骨架不再把行动项挂在「待办事项」上（新稿由叙述句承载分工）。
-    # 历史稿仍带该表时必须照常导出，否则跨会索引与 minutes_eval 对老稿全部读空。
+    # 历史稿带「待办事项」表时仍照常导出，供跨会索引与 minutes_eval 读取。
     if action_section is None and sections.get("待办事项"):
         action_section = "待办事项"
     action_items, _header = collect_action_items(sections.get(action_section) or [])
-    decision_lines = collect_decisions(sections.get("关键决策") or [])
+    decision_lines = (_agenda_decisions(agenda_topics(sections.get("会议内容摘要", []))) if kind == "agenda"
+                      else collect_decisions(sections.get("关键决策") or []))
     decisions = []
     for line in decision_lines:
         text, src = split_decision_source(line)

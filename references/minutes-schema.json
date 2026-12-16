@@ -12,7 +12,7 @@
     },
     "source_file": {"type": "string"},
     "document_kind": {
-      "enum": ["meeting", "formal", "retro", "standup", "generic", "layered"],
+      "enum": ["agenda", "meeting", "formal", "retro", "standup", "generic", "layered", "gov"],
       "description": "判定出的骨架类型，来自 references/sections.json。校验器与导出器共用 detect_kind 判出，不允许两处各判一套"
     },
     "document_kind_label": {"type": "string"},
@@ -32,18 +32,20 @@
     },
     "action_section": {
       "type": ["string", "null"],
-      "description": "本次采用的是哪一节承载行动项：会议=待办事项、复盘=下轮改进项、分层=行动项、通用=行动事项、站会=null"
+      "description": "会议纪要用待办任务表，历史稿可用待办事项，其他骨架各自指定。"
     },
     "action_items": {
       "type": "array",
       "description": "行动项表数据行（不含表头），取自 action_section 指向的那一节。status/strength/source 为可选项：旧六列纪要没有这三列，解析为空字符串时不下发对应键。",
       "items": {
         "type": "object",
-        "required": ["id", "task", "owner", "due", "priority", "note"],
+        "required": ["id", "task", "owner", "due", "note"],
+        "anyOf": [{"required": ["priority"]}, {"required": ["collaborator"]}],
         "properties": {
           "id": {"type": "string", "minLength": 1},
           "task": {"type": "string", "minLength": 1},
           "owner": {"type": "string", "minLength": 1},
+          "collaborator": {"type": "string", "description": "协办人，独立于责任人"},
           "due": {"type": "string", "minLength": 1},
           "priority": {"enum": ["高", "中", "低", "待定"]},
           "status": {
