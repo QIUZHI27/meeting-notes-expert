@@ -1,215 +1,139 @@
 # meeting-notes-expert
 
-从转写稿提炼会议纪要和总结，支持 Word 创建、排版、批注、修订和检查。新建会议纪要只使用格式 2。
+把中文转写稿、会议记录和零散笔记整理成可编辑的 Word 纪要。每个议题把讨论依据和决议放在一起，待办表集中列出谁来做、谁协助、何时完成。
 
-## 核心设计
+[查看完整示例](references/agenda-example.md) · [Word 排版规范](references/reading-layout.md) · [技能说明](SKILL.md) · [v1.29.0 更新记录](CHANGELOG.md) · [MIT 许可](LICENSE)
 
-### 常规会议纪要
+## 成稿示例
 
-[六节示例](references/agenda-example.md)可直接生成 Word。标题「会议纪要」下依次列出会议主题、会议时间、会议地点、主持人、记录人、参会人员、缺席人员。缺失信息用「—」。
+以下节选自虚构会议「样品试制与交付安排」，展示一个议题和整场会议的待办表。
 
-1. 会议目的用两三句话概括背景和目标。
-2. 会议议程逐项编号。
-3. 会议内容摘要按议题写核心讨论和结论/决议。
-4. 待办事项表固定为序号、待办任务内容、责任人、协办人、完成时限、备注。只列明确安排的工作。没有任务时仍保留表头，并在表后说明未形成待办。
-5. 下次会议计划列出预计时间和预计议题。
-6. 其他需要说明的事项记录协调需求、未决事项等。
+### 样品验收
 
-A4 竖版，标题与红色一级标题用二号宋体加粗，二、三级标题用三号仿宋加粗。其余标题、信息和正文用三号仿宋_GB2312，Windows 缺少该字库时使用已安装的仿宋。待办事项表全表无底色，表头黑字加粗。详见[排版规范](references/reading-layout.md)。
+**核心讨论**　两次看样使用的光源不同，同一块布的颜色看起来有差异。
 
-### 其他文种与历史兼容
+**决议**　统一在标准光源下对照签样，验收合格后方可寄出。
 
-用户明确要求专用文种时使用相应骨架。历史纪要保留原有结构，校验器兼容带表与无表稿。
+### 待办事项
 
-| 类型 | 判据 | 骨架 |
-| --- | --- | --- |
-| 会议·常规 | 整理会议记录或形成纪要 | 七项信息、六节、六列待办表 |
-| 会议·正式 | 明确要求表决记录 | 法定要素、会议结论、会议内容及审批脚注 |
-| 会议·复盘 | 回顾一段工作,产出改进项而非任务 | 四节(目标结果／做得好／待改进／下轮改进项) |
-| 会议·站会 | 一刻钟内的进度同步,无决策 | 三节(进度／计划／阻塞) |
-| 通用(访谈／播客／讲座) | 信息主要在讲者一侧 | 通用骨架 + 专属节(原话／时间戳／术语定义) |
-| 完整分层版 | 需要逐条给出判断依据的重型评审 | 七章两级结构 |
+| 序号 | 待办任务内容 | 责任人 | 协办人 | 完成时限 | 备注 |
+| :---: | --- | :---: | :---: | :---: | :---: |
+| 1 | 完成试样 | **林晓** | 周宁 | 12月18日 | 逐色留样 |
+| 2 | 核对色差 | **陈雨** | 林晓 | 12月21日 | 记录结果 |
+| 3 | 寄出样品 | **周宁** | — | 12月22日 | 回传单号 |
 
-一对一、冲刺计划、产品评审、干系人同步等会议可按实际情况选择议题。分歧、风险和待决条件并入所属议题或其他需要说明的事项。
+## 快速开始
 
-## 机器校验
+### 在 AI 助手中整理原始材料
 
-模型写完不等于写对。`validate_minutes.py` 把能机检的项目全部下沉成断言,出稿后跑一遍:
+把完整仓库放入所用助手的技能目录，确保 `SKILL.md` 位于下列任一路径下。选一个目录安装即可。
+
+```text
+~/.codex/skills/meeting-notes-expert/
+~/.agents/skills/meeting-notes-expert/
+~/.claude/skills/meeting-notes-expert/
+```
+
+进入该目录，运行 `python -m pip install -r requirements.txt` 安装依赖。助手加载技能后，附上材料并说明需要的结果。
+
+> 请用 meeting-notes-expert 把附件整理成 Word 会议纪要。按议题写清讨论依据和最终决定。没定下来的事项说明原因，会上明确安排的工作放进待办表。
+
+可提供纯文本、Markdown、DOCX、SRT、VTT，或含 `segments` 的转写 JSON。保留原文中的时间戳和说话人，方便核对。只有音视频时，请先用转写工具生成文字稿。
+
+### 在命令行复现示例
+
+命令行工具处理已经整理好的底稿。若已安装技能，直接进入技能目录，从安装依赖这一步开始。单独试用可用 Git 和 Python 3.10 及以上版本，在虚拟环境中执行以下命令。
 
 ```bash
-python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx --source 会议原文.txt
+git clone https://github.com/QIUZHI27/meeting-notes-expert.git
+cd meeting-notes-expert
+python -m pip install -r requirements.txt
 ```
 
-检查项包括:
-
-- **结构**核对七项信息、六节顺序、每个议题的讨论及结论、待办表列名和下次会议计划。
-- **文风**:不得出现「待确认／存疑／转写亦作」等标注,决策不得写成「讨论了…」
-- **溯源**(给了源材料才做):成稿里的每个数字都必须在原文出现;日期要么原文出现过要么能由会议时间换算;分工责任人必须在原文出现;备注里的出处锚点必须能在原文定位
-- **说话人归属**:出处引文能定位到某段而该段说话人与责任人不是同一人时提示(可能是代派或跨段发言)
-- **章节名**:二级标题不在模板表内时报出来——自创章节名会让整节内容不进任何校验,这是最隐蔽的失效形态
-
-输出三态:`complete` 全过、`degraded` 无 FAIL 但有 WARN、`failed` 有 FAIL。
-
-溯源核对里有两个不显而易见的设计:数字比对要把中文数字也展开(「两万亿」写成「2 万亿」不能算编造);时间戳要先剥掉,否则原文的 `[00:12]` 会给编造的「12 台」背书。
-
-## 安装
-
-整个目录放到技能目录下,任选其一:
-
-```
-~/.codex/skills/meeting-notes-expert
-~/.zcode/skills/meeting-notes-expert
-~/.agents/skills/meeting-notes-expert
-~/.claude/skills/meeting-notes-expert
-```
-
-宿主会自动加载。无需编译。
-
-## 依赖
-
-| 依赖 | 用途 | 缺失时 |
-| --- | --- | --- |
-| Python 3.10+ | 跑 scripts 下的脚本 | 无法出稿校验 |
-| `python-docx` | 读写 docx | 制作、读回和表格处理不可用 |
-| `pymupdf` | PDF 转 PNG 做渲染目检 | 跳过渲染目检 |
-| `jsonschema` | 按 schema 校验导出结构 | 该项降级为 WARN |
-| Codex Documents | 批注、文字修订、文档渲染 | 基础制作、读回和检查仍可用，预览可改用 WPS |
-
-## 用法
-
-在技能目录执行命令。先按要求提炼和核对材料。召开会议时记录中的提议、估算和承诺要分别表述。仅对结构化纪要底稿运行 `python scripts/validate_minutes.py 底稿.md --source 原文.docx`。另备去除内部出处标注的交付正文。
+在仓库根目录依次校验底稿、生成 Word、检查版式，再从 Word 读回并导出结构化数据。
 
 ```bash
-export MNX_SCRIPTS="$PWD/scripts"
-python scripts/word.py create 交付正文.md --kind minutes -o 成稿.docx
-python scripts/word.py check 成稿.docx
-python scripts/word.py read 成稿.docx
-python scripts/word.py tools
-python scripts/word.py render 成稿.docx -o 临时预览
+python scripts/validate_minutes.py references/agenda-example.md
+python scripts/word.py create references/agenda-example.md --kind minutes -o minutes.docx
+python scripts/word.py check minutes.docx
+python scripts/validate_minutes.py minutes.docx --export minutes.json
 ```
 
-新建纪要用 `--kind minutes`，总结稿用 `--kind summary`，普通文档用 `--kind document`。省略参数时按底稿名称和章节识别。总结稿保留听脑风格和带时间的章节速览。纪要和总结页底仅居中显示动态页码 `-n-`。
+**预期结果**　`minutes.docx` 包含七项基本信息、六节正文和一张待办表。版式检查返回 `"layout_warnings": []`。`minutes.json` 中的 `document_kind` 为 `agenda`，`document_status` 为 `complete`，共有 3 条决议、3 项待办。
 
-批注、带痕迹的替换和复杂文档处理见 [Word 流程](references/formatting.md)。工具从 Codex 安装目录动态定位，亦可用 `DOCUMENTS_SKILL_DIR` 指向可用的 Documents 技能。基础出稿只需要 python-docx，校验 Markdown 可单独运行。插件资源不随本仓分发。
+再次运行时请换用新的输出文件名。`word.py create` 会拒绝覆盖已有的 DOCX，`--export` 会覆盖同名 JSON。
 
-## 结构化导出
+## 常规纪要怎么写
 
-纪要到这一步之前只是给人看的文档,下游拿不到任何字段。加 `--export` 转成机器可读 JSON:
+v1.29.0 起，新建常规纪要采用办公规范第二版。指定「格式 2」也使用这一版。标题下依次写会议主题、会议时间、会议地点、主持人、记录人、参会人员和缺席人员。缺失的基本信息用「—」保留位置。
+
+| 章节 | 写作要点 |
+| --- | --- |
+| 一、会议目的 | 用两三句话交代背景和本次要解决的问题。 |
+| 二、会议议程 | 按顺序逐条列出议题。 |
+| 三、会议内容摘要 | 每个议题先写核心讨论，再写结论或决议。尚未决定时写明「未形成决议」和原因。 |
+| 四、待办事项 | 按示例的六列填表，一行一事。责任人或完成时限未定时填「待定」，未提及协办人时填「—」。 |
+| 五、下次会议计划 | 分别列出预计时间和预计议题，未确定的项目填「待定」。 |
+| 六、其他需要说明的事项 | 记录需协调、上报或延期的事项，没有补充时写「无」。 |
+
+六节都保留。只有会上明确安排的工作才进入待办表。没有任务时保留表头，并在表后写「本次会议未形成待办任务。」未形成决议的内容留在对应议题下，导出时不计入决议。
+
+制作自己的底稿时，可复制[示例 Markdown](references/agenda-example.md)，保留标题层级和表头，按实际情况增减议题和任务。章节和议题编号由 Word 自动生成。详见[写作模板](references/templates.md)和[分工提取规则](references/extraction.md)。
+
+### Word 排版
+
+- **页面与信息栏**　A4 纵向，四边各留 25 毫米。标题和主题居中。时间、地点与主持人、记录人分栏排列，长字段自动改为通栏。
+- **议题与决议**　章标题和议题标题分别用 16 磅、14 磅黑体，正文用 12 磅宋体，行距 22 磅。讨论和决议的续行对齐正文，黑白打印也能靠文字区分已定与未定。
+- **表格与页脚**　待办表无底色、无竖线，表头和责任人加粗，跨页重复表头。页脚左侧显示会议主题，右侧显示当前页码和总页数。
+
+### 其他文种
+
+正式表决记录、专项复盘、站会简报、访谈、播客、讲座和分层评审可按[各自的模板](references/templates.md)整理。历史纪要支持按原结构读回和校验。需要精简交付时，可明确要求一页版、分工摘要或会前简报。
+
+`word.py create` 支持 `--kind minutes`（纪要）、`--kind summary`（听脑风格总结）和 `--kind document`（普通文档）。总结稿有可靠时间戳时可生成可点击的章节速览。已有文件的批注、修订和预览见 [Word 操作说明](references/formatting.md)。
+
+## 核对原文与导出数据
+
+将下方的 `transcript.txt` 换成与纪要对应的真实原文。`--json` 保存校验报告，`--export` 保存纪要内容，两者可以一起使用。
 
 ```bash
-python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx --export 纪要.json
+python scripts/validate_minutes.py minutes.docx --source transcript.txt --json checks.json --export checked-minutes.json
 ```
 
-导出结构由 `references/minutes-schema.json`（v4）定义，主要字段如下。
+校验器检查章节、议题、表头和字段。提供原文后，还会核对数字、日期、责任人和出处。时间戳会先被剔除，避免把 `[00:12]` 当作「12 件」的依据。是否真正达成共识、是否遗漏关键分歧，仍需对照原文判断。
 
-- `document_kind` — 判定出的骨架类型,与校验器共用同一判据
-- `action_section` 取自各骨架的行动项节。新纪要的 `document_kind` 为 `agenda`，对应「待办事项」。
-- `meeting_type` — 会议性质
-- `action_items` 中每项含 `id`、`task`、`owner`、`collaborator`、`due`、`note`。其他骨架仍可导出优先级、状态、出处锚点和表述强度。
-- `unclaimed_items` / `risks` / `timeline` / `divergences` — 四个条件节的结构化数组
-- `document_status` — 与校验器的三态同源,不会出现「校验 PASS、导出 failed」
+| `document_status` | 含义 |
+| --- | --- |
+| `complete` | 没有失败项或警告。 |
+| `degraded` | 存在警告，需逐项复核。 |
+| `failed` | 存在失败项，需修正后重新校验。 |
 
-四个条件节保持字符串数组,不硬拆成字段。它们的填法本身是自由散文(「什么风险、谁的判断、什么前提」),硬拆会逼出编造。
+自动化流程可加 `--strict`，让警告也触发非零退出码。常规纪要的 `action_items` 每项包含 `id`、`task`、`owner`、`collaborator`、`due`、`note`。完整字段见 [JSON Schema v4](references/minutes-schema.json) 和[章节配置](references/sections.json)。
 
-## 跨会滑期跟踪
+## 跟踪同一系列会议的待办
 
-「同一件事滑期两次就必须改责任人、改日期或改范围」这条规则写在提取口径里很久了,但一直只能人工自查。加索引之后可以机检:
+同一系列会议共用一个索引，按时间顺序录入，每次会议只追加一次。首次运行建立基线，后续运行把新旧任务的对比结果写入 `follow-up.json` 的 `cross_meeting_report`。
 
 ```bash
-python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx \
-  --index 纪要索引.jsonl --compare --export 纪要.json
+python scripts/validate_minutes.py minutes.docx --index series.jsonl --compare --export follow-up.json
 ```
 
-`--compare` 会拿本次行动项与索引历史比对,结果写进 `cross_meeting_report`:
+| 字段 | 需要关注的变化 |
+| --- | --- |
+| `slipped` | 完成时限比上次更晚，列出前后日期和累计延期次数。 |
+| `must_act` | 累计延期至少两次且仍未完成，需重新确认分工、时限或范围。 |
+| `vanished` | 上次尚未完成，本次未再提及，需确认是否遗漏。 |
 
-- `slipped` — 本次完成时间比上期晚,逐条列出改期前后与累计次数
-- `must_act` — 累计滑期 ≥2 且仍未完成,该改人、改期或改范围了
-- `vanished` — 上期有、本期没出现也未完成,可能是悄悄丢了
+任务按责任人和归一化后的任务文字匹配。表格序号只在当次会议内有效。更换责任人或改写任务名称后，同一项工作可能被识别为新增任务。
 
-跨会认同一件事靠「责任人 + 事项归一化串」。同一件事换人做算新任务,不算滑期。
+## 依赖与自检
 
-## 输出变体
+基础 Markdown 校验只需 Python 标准库。`python-docx` 用于读写 Word 和处理表格，`PyMuPDF` 用于将 PDF 转为逐页预览图，`jsonschema` 用于检查导出结构。未安装 `jsonschema` 时，该检查标记为 `SKIP`，不影响文档状态。
 
-按用户指定交付原文、总结稿或纪要。纪要有三种受众变体。
-
-- **一页版** — 给未参会的管理层:基本信息 + 结论 + 决策 + 待定,删掉会议内容
-- **分工摘要版** 从待办事项表摘出已认领的分工，按「@责任人 完成时限 事项」逐行输出。
-- **会前简报版** — 给决策者的单页:事由、背景、关键考量、所需决策、联系人,控制在一页
-
-变体也是 docx,同样落录音目录,文件名加后缀(如 `纪要-主题-日期-一页版.docx`),不额外留 md 或中间稿。
-
-另有完整分层版与会前叙事文档两种重型形态,用于需要逐条给出判断依据的评审和方向性会议。
-
-变体的数字与措辞必须与完整版一致,只做删减不做改写。
-
-## 设计取舍
-
-几处刻意简化,以及各自的升级路径:
-
-**不做转写。** 转写归上游管线,本技能负责提炼、制作和审阅文档。理由:转写引擎与硬件、密级、语言强相关,混进来会把技能变成平台绑定。它认识的上游只有一件事——转写产物长什么样(`[mm:ss] 说话人N：` 前缀)。任何生成这种格式的工具都能接上。
-
-**没有稳定任务 ID。** 待办表每次会议重新编号,跨会只能靠内容匹配。所以同一件事换个说法就会被判成新增,原条目被判成消失。要根治得引入会议系列标识,那是跨会状态服务的范畴,不属于一个出稿技能。
-
-**四个条件节不拆字段。** 保持字符串数组。拆成「风险等级／影响面／责任人」这类结构化字段看似更有用,实际会逼模型把模糊表述硬塞进格子,或者编出格子里缺的内容。
-
-**模板示例与规则可能冲突时以规则为准。** 骨架图里的「一、二、三」是说明层级的行文标记,落稿时章节标题不写编号,编号由 Word 自动生成。校验器会剥掉标题前的编号再比对,但没必要给自己制造麻烦。
-
-**只校验能机检的。** 决策是否真的在会上达成、风险判断是否准确、纪要是否抓住了重点,这些判不了。校验器只管结构与溯源,不装作能评判内容质量。
-
-## 文件结构
-
-```
-SKILL.md                    主流程与判据(AI 读这个)
-LICENSE                     许可条款全文
-requirements.txt            依赖清单(脚本主体只用标准库)
-references/
-  sections.json             章节白名单单一真相源(脚本与文档都引用)
-  templates.md              各类型骨架、会议亚型、输出变体
-  extraction.md             分工提取和六列待办表填法
-  agenda-example.md         可直接渲染的六节示例
-  formatting.md             排版映射、出稿链、验证步骤
-  minutes-schema.json       结构化导出 schema(v4)
-  example-minimal.md        最小成稿示例
-scripts/
-  validate_minutes.py       结构校验、溯源核对、结构化导出、跨会索引与结转(含 --selftest 35 项)
-  meeting_layout.py         总结与纪要的原生 Word 样式和版面检查
-  word.py                   Word 制作、读回、批注、修订和渲染
-  fix_minutes_docx.py       表格版式后处理(无表稿为零操作)
-  rasterize_pdf.py          PDF 逐页转 PNG
-  docx2pdf_wps.ps1          WPS 导出 PDF(Windows)
-tests/
-  test_all.py               全量回归 87 项
-CHANGELOG.md                版本变更
-```
-
-## 自检
+批注、留痕修订和文档渲染可调用另行安装的 Codex Documents。运行 `python scripts/word.py tools` 查看可用工具，也可通过 `DOCUMENTS_SKILL_DIR` 指定安装目录。基础 Word 制作和读回可独立运行。
 
 ```bash
-# 校验器内置断言
-python "$MNX_SCRIPTS/validate_minutes.py" --selftest
-
-# 全量回归
+python scripts/validate_minutes.py --selftest
 python -I tests/test_all.py
 python -I tests/test_word.py
 ```
-
-`--selftest` 45 项覆盖必需节、行动项列、状态枚举、溯源、未识别章节、编码兜底、骨架导出、跨会滑期、上期结转、源材料后缀分流、跨会跟踪五项缺陷修复。
-
-`tests/test_all.py` 87 项覆盖六类骨架的判定与导出、UTF-8/UTF-8-BOM/GBK/UTF-16 四种编码、五种标题编号前缀、schema 合规、转写稿形态、正文标号与表格版式、既有校验项不退化、CLI 端到端。
-
-改提炼口径后跑 `--selftest` 确认校验逻辑没退化;改骨架或章节名后跑全量回归。
-
-## 输入格式
-
-直接给文本或文件路径即可。支持的形态:
-
-- 带 `[mm:ss] 说话人N：` 前缀的转写稿(上游管线产物)
-- 普通 md / txt / docx 记录
-- SRT / VTT 字幕、`segments` 结构的转录 JSON(`--source` 与主文件同一套后缀分流)
-- 手写笔记、聊天记录、散会整理稿
-
-缺失会议基本信息时直接省略该字段,不推测补全。材料开头截断或中途缺失时主动收缩推论强度,不把残缺片段当完整事实展开。
-
-## 版本
-
-当前 v1.28.1。变更历史见 `CHANGELOG.md`。

@@ -38,21 +38,26 @@ class WordTests(unittest.TestCase):
         self.assertEqual(validate(self.dest)[0], 0)
         self.assertEqual(word.inspect_doc(self.dest)[1][-1][1], "会议讨论了到货批次和库存占用。")
 
-    def test_centered_dynamic_page_number(self):
+    def test_dynamic_footer_by_kind(self):
         import meeting_layout
         from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
         from zipfile import ZipFile
-        for kind in ("summary", "minutes"):
+        for kind in ("summary", "minutes", "document"):
             doc = meeting_layout.make_document("# 主题\n一页\n<!-- page -->\n二页", kind)
             doc.save(self.dest)
             with ZipFile(self.dest) as z:
                 self.assertNotIn("word/header1.xml", z.namelist())
             doc = Document(self.dest)
             p, = doc.sections[0].footer.paragraphs
-            self.assertEqual(p.alignment, Align.CENTER)
-            self.assertEqual(p._p.xpath("./w:r/w:t/text()"), ["-", "-"])
-            self.assertEqual(p._p.xpath("./w:fldSimple/@w:instr"), ["PAGE"])
-            self.assertEqual(p._p[2].tag, qn("w:fldSimple"))
+            if kind == "summary":
+                self.assertEqual(p.alignment, Align.CENTER)
+                self.assertEqual(p._p.xpath("./w:r/w:t/text()"), ["-", "-"])
+                self.assertEqual(p._p.xpath("./w:fldSimple/@w:instr"), ["PAGE"])
+                self.assertEqual(p._p[2].tag, qn("w:fldSimple"))
+            else:
+                self.assertEqual([s.strip() for s in p._p.xpath(".//w:instrText/text()")], ["PAGE", "NUMPAGES"])
+                self.assertTrue(p.text.startswith("主题\t第 "))
+                self.assertTrue(p._p.xpath("./w:pPr/w:tabs/w:tab[@w:val='right']"))
             self.assertEqual(meeting_layout.layout_warnings(doc), [])
             p.add_run(" / 总页数")
             self.assertTrue(meeting_layout.layout_warnings(doc))
@@ -113,7 +118,7 @@ class WordTests(unittest.TestCase):
         word.build(self.args)
         doc = Document(self.dest)
         self.assertEqual(doc.core_properties.category, "meeting-notes-expert/minutes")
-        self.assertIsNone(doc.styles["Meeting Text"].paragraph_format.first_line_indent)
+        self.assertEqual(doc.styles["Meeting Text"].paragraph_format.first_line_indent, Pt(24))
         self.assertEqual(doc.paragraphs[-1].style.name, "Meeting Text")
         self.assertEqual(doc.paragraphs[3].style.name, "Meeting Text")
         self.assertEqual(doc.paragraphs[5].style.name, "Heading 2")
@@ -123,36 +128,52 @@ class WordTests(unittest.TestCase):
         self.assertEqual(meeting_layout.select_kind(Path("纪要.md"), text, "document"), "document")
         self.assertEqual(meeting_layout.select_kind(self.md, "# 周会总结稿"), "summary")
 
-    def test_minutes_format2_word_and_export(self):
-        import meeting_layout
+    def test_minutes_office_layout_and_export(self):
         from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
         from docx.shared import Cm, Pt
         from fix_minutes_docx import fix_table
-        with patch.object(meeting_layout, "_fangsong", return_value="仿宋_GB2312"):
-            word.create(EXAMPLE, self.dest)
+        word.create(EXAMPLE, self.dest)
         doc = Document(self.dest)
         sec = doc.sections[0]
         self.assertAlmostEqual(sec.page_width.cm, 21, places=2)
         self.assertAlmostEqual(sec.page_height.cm, 29.7, places=2)
         self.assertEqual(doc.paragraphs[0].text, "会议纪要")
         self.assertEqual(doc.styles["Title"].paragraph_format.alignment, Align.CENTER)
-        self.assertEqual([p.text for p in doc.paragraphs if p.style.name == "Heading 1"],
-                         ["一、会议目的", "二、会议议程", "三、会议内容摘要",
-                          "四、待办事项", "五、下次会议计划", "六、其他需要说明的事项"])
-        self.assertEqual(str(doc.styles["Heading 1"].font.color.rgb), "E32019")
-        for name in ("Title", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5",
-                     "Meeting Text", "Meeting Details", "Meeting Table"):
+        self.assertEqual(len(doc.sections), 3)
+        for s in doc.sections:
+            for margin in (s.left_margin, s.top_margin, s.right_margin, s.bottom_margin):
+                self.assertAlmostEqual(margin.cm, 2.5, places=2)
+        self.assertEqual(doc.sections[1]._sectPr.xpath("w:cols/w:col/@w:w"),
+                         [str(Cm(9.5).twips), str(Cm(5.7).twips)])
+        self.assertEqual(doc.paragraphs[1].style.name, "会议主题")
+        self.assertEqual(doc.paragraphs[0]._p.xpath(".//w:spacing/@w:val"), ["80"])
+        headings = [p for p in doc.paragraphs if p.style.name == "Heading 1"]
+        self.assertEqual([p.text for p in headings],
+                         ["会议目的", "会议议程", "会议内容摘要", "待办事项", "下次会议计划", "其他需要说明的事项"])
+        self.assertTrue(all(p._p.xpath("w:pPr/w:numPr/w:numId") for p in headings))
+        for name, face, size, line, bold in [
+                ("Title", "宋体", 22, 33, True), ("会议主题", "黑体", 13, 22, False),
+                ("Heading 1", "黑体", 16, 25, False), ("Heading 2", "黑体", 14, 22, False),
+                ("Meeting Text", "宋体", 12, 22, False), ("Meeting Details", "宋体", 11, 19, False),
+                ("Meeting Table", "宋体", 10.5, 17, False)]:
             st = doc.styles[name]
-            large = name in ("Title", "Heading 1")
-            middle = name in ("Heading 2", "Heading 3")
-            face = "宋体" if large else "仿宋" if middle else "仿宋_GB2312"
             self.assertEqual(st.element.rPr.rFonts.get(qn("w:eastAsia")), face, name)
-            self.assertEqual(st.font.bold, large or middle, name)
-            self.assertEqual(st.font.size, Pt(22 if large else 16), name)
+            self.assertEqual(st.font.name, "Times New Roman")
+            self.assertEqual(str(st.font.color.rgb), "000000")
+            self.assertEqual(st.font.bold, bold, name)
+            self.assertEqual(st.font.size, Pt(size), name)
+            self.assertEqual(st.paragraph_format.line_spacing, Pt(line))
+        pairs = [p for p in doc.paragraphs if p.style.name == "议题内容"]
+        self.assertEqual(len(pairs), 6)
+        for index, p in enumerate(pairs):
+            self.assertTrue(p.text.startswith("核心讨论：\t" if index % 2 == 0 else "决议：\t"))
+            self.assertEqual(p.paragraph_format.first_line_indent, Pt(-61))
+            self.assertEqual(p.paragraph_format.left_indent, Pt(61))
         table, = doc.tables
         self.assertEqual([cell.text for cell in table.rows[0].cells],
                          ["序号", "待办任务内容", "责任人", "协办人", "完成时限", "备注"])
-        self.assertLessEqual(sum(c.width for c in table.columns), Cm(17.41))
+        self.assertEqual([round(c.width.mm) for c in table.columns], [12, 58, 18, 18, 27, 27])
+        self.assertLessEqual(sum(c.width for c in table.columns), Cm(16.01))
         self.assertTrue(table.rows[0]._tr.xpath("w:trPr/w:tblHeader"))
         self.assertTrue(all(row._tr.xpath("w:trPr/w:cantSplit") for row in table.rows))
         for repair in (False, True):
@@ -168,6 +189,10 @@ class WordTests(unittest.TestCase):
                             cell.paragraphs[0].runs[0].font.color.rgb = RGBColor.from_string("FFFFFF")
                 fix_table(table, [c.width.cm for c in table.columns])
             self.assertFalse(table._tbl.xpath(".//w:shd"))
+            self.assertEqual(table._tbl.xpath("w:tblPr/w:tblBorders/w:insideV/@w:val"), ["nil"])
+            self.assertEqual(table._tbl.xpath("w:tblPr/w:tblBorders/w:insideH/@w:sz"), ["3"])
+            self.assertTrue(table.cell(1, 2).paragraphs[0].runs[0].bold)
+            self.assertFalse(table.cell(1, 3).paragraphs[0].runs[0].bold)
             for cell in table.rows[0].cells:
                 run = cell.paragraphs[0].runs[0]
                 self.assertTrue(run.bold)
@@ -199,7 +224,7 @@ class WordTests(unittest.TestCase):
             self.md.write_text(text.replace("## 待办事项", "## 四、" + old), encoding="utf-8")
             word.create(self.md, self.dest)
             doc = Document(self.dest)
-            heading, = [p for p in doc.paragraphs if p.text == "四、待办事项"]
+            heading, = [p for p in doc.paragraphs if p.text == "待办事项"]
             heading.text = "四、" + old
             doc.save(self.dest)
             for path in (self.md, self.dest):
@@ -209,6 +234,18 @@ class WordTests(unittest.TestCase):
                 self.assertEqual(data["action_section"], "待办事项")
                 self.assertEqual(len(data["action_items"]), 3)
             self.dest.unlink()
+
+    def test_long_location_and_inline_label_roundtrip(self):
+        import meeting_layout
+        text = EXAMPLE.read_text(encoding="utf-8")
+        location = "会议地点：" + "公司总部" * 9
+        text = text.replace("会议地点：研发楼会议室", location)
+        text = text.replace("#### 核心讨论\n\n", "核心讨论：").replace("#### 结论/决议\n\n", "决议：")
+        doc = meeting_layout.make_document(text, "minutes")
+        self.assertEqual(len(doc.sections), 1)
+        self.assertIn(location, [p.text for p in doc.paragraphs])
+        doc.save(self.dest)
+        self.assertEqual(export_structured(self.dest)["decisions"], export_structured(EXAMPLE)["decisions"])
 
     def test_minutes_malformed_agenda(self):
         text = EXAMPLE.read_text(encoding="utf-8")
@@ -272,7 +309,12 @@ class WordTests(unittest.TestCase):
         self.assertEqual(stats["tables"], 1)
         self.assertEqual(blocks[2], ("t", [["部门", "联系人"], ["设计", "小王"]]))
         self.assertEqual(blocks[3], ("p", "散会。"))
-        self.assertIn("tblHeader", Document(self.dest).tables[0].rows[0]._tr.xml)
+        doc = Document(self.dest)
+        self.assertIn("tblHeader", doc.tables[0].rows[0]._tr.xml)
+        self.assertEqual(doc.styles["Normal"].font.size.pt, 12)
+        self.assertEqual(doc.styles["Title"].paragraph_format.line_spacing.pt, 32)
+        self.assertEqual(doc.styles["Heading 1"].paragraph_format.space_before.pt, 14)
+        self.assertAlmostEqual(doc.sections[0].left_margin.mm, 25, places=1)
 
     def test_no_clobber(self):
         self.md.write_text("新稿", encoding="utf-8")

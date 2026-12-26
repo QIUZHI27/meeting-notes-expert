@@ -52,62 +52,12 @@ def inspect_doc(path):
 
 
 def create(source, output, kind="auto"):
-    from docx import Document
-    from docx.oxml.ns import qn
-    from docx.shared import Cm, Pt, RGBColor
-    from fix_minutes_docx import fix_table, _available_width_cm, _proportional_widths
-
+    import meeting_layout
     text = source.read_text(encoding="utf-8-sig")
     if not text.strip():
         raise ValueError("底稿为空")
-    import meeting_layout
     kind = meeting_layout.select_kind(source, text, kind)
-    if kind != "document":
-        meeting_layout.make_document(text, kind).save(output)
-        return
-    doc = Document()
-    sec = doc.sections[0]
-    sec.page_width, sec.page_height = Cm(21), Cm(29.7)
-    sec.left_margin = sec.right_margin = Cm(2.3)
-    sec.top_margin = sec.bottom_margin = Cm(2.2)
-    fmt = doc.styles["Normal"].paragraph_format
-    fmt.space_after, fmt.line_spacing, fmt.widow_control = Pt(6), 1.4, True
-
-    def write(p, value, size=11.5, bold=False, color="20344A"):
-        for i, chunk in enumerate(re.split(r"\*\*([^*]+)\*\*", value)):
-            if not chunk:
-                continue
-            r = p.add_run(chunk)
-            r.font.name = "Calibri"
-            r._element.rPr.rFonts.set(qn("w:eastAsia"), "微软雅黑")
-            r.bold = bold or bool(i % 2)
-            r.font.color.rgb = RGBColor.from_string(color)
-            r.font.size = Pt(size)
-
-    for kind, block in parse_md(text):
-        if kind == "t":
-            count = len(block[0])
-            if not count or any(len(row) != count for row in block):
-                raise ValueError("表格列数不一致，请先核对底稿")
-            table = doc.add_table(rows=0, cols=count)
-            for i, row in enumerate(block):
-                for cell, value in zip(table.add_row().cells, row):
-                    write(cell.paragraphs[0], value, 10, not i)
-            fix_table(table, _proportional_widths(table, _available_width_cm(doc)))
-        elif line := block.strip():
-            if match := re.match(r"^(#{1,6})\s+(.+)$", line):
-                level = len(match[1]) - 1
-                p = doc.add_heading(level=level)
-                p.paragraph_format.keep_with_next = True
-                write(p, match[2], (21, 15, 13, 12, 12, 12)[level], True,
-                      "00675E" if level else "182F47")
-            elif line.startswith(("- ", "* ")):
-                write(doc.add_paragraph(style="List Bullet"), line[2:])
-            else:
-                write(doc.add_paragraph(), line)
-    if not doc.paragraphs and not doc.tables:
-        raise ValueError("没有可输出的正文")
-    doc.save(output)
+    meeting_layout.make_document(text, kind).save(output)
 
 
 def order_revision_setting(path, source=None, anchor=None):
@@ -263,7 +213,8 @@ def main():
                 if "docProps/core.xml" in package.namelist():
                     core = ET.fromstring(package.read("docProps/core.xml"))
                     category = core.findtext("{*}category", "")
-                    if category in ("meeting-notes-expert/summary", "meeting-notes-expert/minutes"):
+                    if category in ("meeting-notes-expert/summary", "meeting-notes-expert/minutes",
+                                    "meeting-notes-expert/document"):
                         from docx import Document
                         from meeting_layout import layout_warnings
                         stats["layout"] = category.split("/")[-1]
