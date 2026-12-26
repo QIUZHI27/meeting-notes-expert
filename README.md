@@ -1,6 +1,6 @@
 # meeting-notes-expert
 
-从转写稿提炼会议纪要和总结，支持 Word 创建、排版、批注、修订和检查。新建会议纪要只使用格式 2。
+从转写稿提炼会议纪要和总结，支持 Word 创建、排版、批注、修订和检查。常规纪要默认按办公规范第二版生成。
 
 ## 核心设计
 
@@ -15,7 +15,7 @@
 5. 下次会议计划列出预计时间和预计议题。
 6. 其他需要说明的事项记录协调需求、未决事项等。
 
-A4 竖版，标题与红色一级标题用二号宋体加粗，二、三级标题用三号仿宋加粗。其余标题、信息和正文用三号仿宋_GB2312，Windows 缺少该字库时使用已安装的仿宋。待办事项表全表无底色，表头黑字加粗。详见[排版规范](references/reading-layout.md)。
+A4 四边 25 毫米，标题与主题居中，基本信息分栏。章节和议题用黑体 16、14 磅，正文宋体 12 磅，讨论与决议用悬挂缩进对齐。待办事项表无底色，表头和责任人加粗。详见[排版规范](references/reading-layout.md)。
 
 ### 其他文种与历史兼容
 
@@ -58,7 +58,6 @@ python "$MNX_SCRIPTS/validate_minutes.py" 纪要-终.docx --source 会议原文.
 
 ```
 ~/.codex/skills/meeting-notes-expert
-~/.zcode/skills/meeting-notes-expert
 ~/.agents/skills/meeting-notes-expert
 ~/.claude/skills/meeting-notes-expert
 ```
@@ -88,7 +87,7 @@ python scripts/word.py tools
 python scripts/word.py render 成稿.docx -o 临时预览
 ```
 
-新建纪要用 `--kind minutes`，总结稿用 `--kind summary`，普通文档用 `--kind document`。省略参数时按底稿名称和章节识别。总结稿保留听脑风格和带时间的章节速览。纪要和总结页底仅居中显示动态页码 `-n-`。
+新建纪要用 `--kind minutes`，总结稿用 `--kind summary`，普通文档用 `--kind document`。省略参数时按底稿名称和章节识别。总结稿保留听脑风格和带时间的章节速览。纪要页脚列主题及动态页码与总页数，总结居中显示 `-n-`。
 
 批注、带痕迹的替换和复杂文档处理见 [Word 流程](references/formatting.md)。工具从 Codex 安装目录动态定位，亦可用 `DOCUMENTS_SKILL_DIR` 指向可用的 Documents 技能。基础出稿只需要 python-docx，校验 Markdown 可单独运行。插件资源不随本仓分发。
 
@@ -212,4 +211,4 @@ python -I tests/test_word.py
 
 ## 版本
 
-当前 v1.28.1。变更历史见 `CHANGELOG.md`。
+当前 v1.29.0。变更历史见 `CHANGELOG.md`。
