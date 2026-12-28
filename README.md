@@ -26,10 +26,9 @@
 
 ### 在 AI 助手中整理原始材料
 
-把完整仓库放入所用助手的技能目录，确保 `SKILL.md` 位于下列任一路径下。选一个目录安装即可。
+将完整仓库放入所用助手的技能目录，确保目录内有 `SKILL.md`。Codex 只使用下列第一处，Claude Code 可使用第二处。
 
 ```text
-~/.codex/skills/meeting-notes-expert/
 ~/.agents/skills/meeting-notes-expert/
 ~/.claude/skills/meeting-notes-expert/
 ```
