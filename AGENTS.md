@@ -49,7 +49,7 @@
 
 ### 技能副本同步（仅当改的是纪要技能）
 
-权威源是**独立仓库** `meeting-notes-expert`，实际安装由 `MEETING_SKILL_DIR` 或用户级目录确定，依次检查 `~/.codex/skills`、`~/.agents/skills`、`~/.claude/skills`。
+权威源是**独立仓库** `meeting-notes-expert`。优先使用 `MEETING_SKILL_DIR` 指定的技能目录，默认从 `~/.agents/skills` 查找，另兼容 `~/.claude/skills`。
 只改用户级副本会导致下次重装丢失改动；只改本仓而不同步，本机行为不变。
 
 下列命令都在 **av-to-transcript-and-minutes** 仓里跑（它持有这两个检查脚本）：
